@@ -1,0 +1,301 @@
+{
+  "dataset": "260423_ptycho_9880",
+  "preparation": "full_ones",
+  "frames": 287,
+  "detector_shape": [
+    1080,
+    1050
+  ],
+  "raw_detector_shape": [
+    1065,
+    1030
+  ],
+  "raw_detector_origin_yx": [
+    6,
+    10
+  ],
+  "detector_padding_yx": [
+    [
+      6,
+      9
+    ],
+    [
+      10,
+      10
+    ]
+  ],
+  "raw_beam_center_yx": [
+    251.0,
+    347.0
+  ],
+  "fft_workers": 4,
+  "intensity_shape": [
+    287,
+    1080,
+    1050
+  ],
+  "object_shape": [
+    1946,
+    1887
+  ],
+  "probe_shape": [
+    1080,
+    1050
+  ],
+  "wavelength_m": 1.3839066028594971e-10,
+  "detector_distance_m": 2.0409998893737793,
+  "detector_pixel_yx_m": [
+    7.500000356230885e-05,
+    7.500000356230885e-05
+  ],
+  "object_pixel_yx_m": [
+    3.48710257923556e-09,
+    3.586734081499433e-09
+  ],
+  "beam_center_y": 257.0,
+  "beam_center_x": 357.0,
+  "beam_center_source": "raw master HDF5 header, zero-based, plus embedding origin (6,10); no independent calibration",
+  "forward_model": "DetectorFourier: embedded raw pixels; explicit shifted beam center; point-sampled unitary SciPy DFT",
+  "detector_cropped": false,
+  "detector_padded": true,
+  "added_pixels_measured": false,
+  "exit_wave_padding_factor": 1,
+  "axis_mapping": "row = motor z; column = motor x; positive signs; assumed motor unit = micrometre",
+  "motor_unit_m": 1e-06,
+  "position_margin_pixels": 4,
+  "calibrated_scan_axes": false,
+  "intensity_divisor": 254925558.0,
+  "normalization": "one median valid full-frame count total, shared by all frames",
+  "retained_valid_counts_fraction": 1.0,
+  "raw_valid_count_total": 73243527970.0,
+  "invalid_fraction": 0.066334233603107,
+  "valid_zero_pixels": 183499106,
+  "corrections_already_applied": {
+    "flatfield_correction_applied": 1,
+    "pixel_mask_applied": 1,
+    "countrate_correction_applied": 1
+  },
+  "background_subtraction": false,
+  "optical_model_status": "Supplied zone-plate model; not independently calibrated",
+  "initialization": {
+    "pixel_size_m": 2.796029637914162e-08,
+    "center_yx": [
+      3575.5,
+      3575.5
+    ],
+    "diameter_m": 0.0001,
+    "stop_diameter_m": 3.02e-05,
+    "transmission_real": 0.47273285508043716,
+    "transmission_imag": -0.789074417621736,
+    "pixel_size_source_text": "2.8e-08nm",
+    "material_polarity": "logical true = material; false inside annulus = vacuum",
+    "reference_wavelength_m": 1.3e-10,
+    "design_focal_m": 0.043,
+    "design_defocus_m": 0.000586,
+    "wavelength_m": 1.3839066028594971e-10,
+    "focal_m": 0.04039289926393632,
+    "defocus_m": 0.0005504706736899229,
+    "propagation_distance_m": 0.04094336993762624,
+    "central_optical_window_shape": [
+      150,
+      150
+    ],
+    "optical_window_pixel_m": 2.796029637914162e-08,
+    "optical_origin_index": [
+      75,
+      75
+    ],
+    "target_shape": [
+      1080,
+      1050
+    ],
+    "target_pixel_yx_m": [
+      3.48710257923556e-09,
+      3.586734081499433e-09
+    ],
+    "achieved_pixel_yx_m": [
+      3.48710257923556e-09,
+      3.586734081499433e-09
+    ],
+    "relative_pixel_pitch_error_yx": [
+      0.0,
+      0.0
+    ],
+    "resampling": "centered periodic Fourier interpolant evaluated at exact physical target coordinates; symmetric even-grid Nyquist splitting",
+    "propagation": "sampled circular Fresnel convolution with legacy shifts; retained optical window certified free of wrapped terms",
+    "no_wrap_check": {
+      "pupil_support_inclusive_yx": [
+        [
+          1788,
+          5363
+        ],
+        [
+          1788,
+          5363
+        ]
+      ],
+      "required_kernel_indices_inclusive_yx": [
+        [
+          1716,
+          5440
+        ],
+        [
+          1716,
+          5440
+        ]
+      ],
+      "kernel_shape": [
+        7153,
+        7153
+      ],
+      "passed": true
+    },
+    "amplitude_prefactor": "omitted global propagation factor; replaced by one measured-energy scale"
+  },
+  "initial_probe_energy": 1.0010984592962089,
+  "predicted_mean_valid_energy": 1.0010919745012747,
+  "raw_directory": "260423_ptycho_9880_data_000001",
+  "source_hashes": {
+    "260423_ptycho_9880_data_000001.h5": "8d8bbc673bace6617fa5208516f4095f7a27a74019f7b9ee3dc32686429aa4f3",
+    "260423_ptycho_9880_master.h5": "c05a20fcc772aa7f6e689237903a6cd1493a07342f8ca993daaee95dbe486103",
+    "260423_ptycho_9880_baseline.csv": "da94e4e6b6c9180dd2644d9316038f2f7593d1cef8520e169cc5679eaa9495e3",
+    "260423_ptycho_9880_metadata.csv": "4ecbc8dd76a27863b5092a1ef4151f9b6a6f1fa585eb4353cc6882835330a6f0",
+    "260423_ptycho_9880_primary.csv": "2041866b6d5fc242a06101fc960b78447ac6221a827c32cf4d906a40f9aeba18",
+    "Zoneplate_9keV_100um.mat": "6615f0e800362ae449549f88b661840820f1b2dc0fcd66f9637b29c4371128ba",
+    "Probe_matchingRev.m": "2788afc9789f9edf1bc4a9e29e406514eb3dab5f669dfa66ea58b70cdc0821b6",
+    "zoneplate_initialization.py": "60fdf04aa7c9261faca0fde5da1dfc4322aa15fa66fea8ab468191ae552a8d1f",
+    "detector_fourier.py": "02a24b9e926cad998810b8fe30c12368d1ea4bb86656fef47265568dd806169a",
+    "full_detector_inputs.py": "06f94531aaa97158a6a696107fb520b897bbc593f3135dd44724e3d603ea9278",
+    "initialization.py": "f2cca39c7f12a268488cbcb67e05969766264d7fb0da7183bdc2260d8ee91fc4",
+    "prepare_inputs.py": "965d0f51286d186fac3ac0db4e669437ec625a14645694836bbb18d97f48646b"
+  },
+  "supersedes": {
+    "filename": "9880_full_detector_fft_v2.npz",
+    "input_sha256": "a0abc14c6316146a225846f6fc0a776bc1b977a6bfb07b945a28dd3c3dd340ca",
+    "detector_shape": [
+      1078,
+      1050
+    ],
+    "retired": true
+  },
+  "python": "3.12.11",
+  "packages": {
+    "numpy": "2.3.1",
+    "scipy": "1.16.0",
+    "h5py": "3.16.0",
+    "hdf5plugin": "7.1.0"
+  },
+  "pre_rename_source_hashes": {
+    "full_detector_inputs.py": "9ba8bb70169b02160e8507a59e4c3b1c4b8f32a65a88ff11a92b128f045e60fb"
+  },
+  "legacy_input_sha256": "4290b83fb672f3074b001a0a2a8624273e68b366f12b92fa46d54e098ae808c6",
+  "legacy_verification": {
+    "verified": true,
+    "input_sha256": "4290b83fb672f3074b001a0a2a8624273e68b366f12b92fa46d54e098ae808c6",
+    "intensity_shape": [
+      287,
+      1080,
+      1050
+    ],
+    "probe_shape": [
+      1080,
+      1050
+    ],
+    "object_shape": [
+      1946,
+      1887
+    ],
+    "beam_center_yx": [
+      257.0,
+      357.0
+    ],
+    "object_pixel_yx_m": [
+      3.48710257923556e-09,
+      3.586734081499433e-09
+    ],
+    "raw_frames_compared": 287,
+    "all_raw_pixels_and_masks_exact": true,
+    "added_pixels_all_masked": true,
+    "raw_detector_origin_yx": [
+      6,
+      10
+    ],
+    "retained_valid_counts_fraction": 1.0,
+    "valid_zero_pixels": 183499106,
+    "invalid_fraction": 0.066334233603107,
+    "predicted_mean_valid_energy": 1.0010919745012747,
+    "measured_mean_valid_energy": 1.0010919745012747,
+    "forward_adjoint_relative_error": 5.24843292247816e-16,
+    "sources_reverified": true,
+    "physical_calibration_verified": false,
+    "reconstruction_executed": false
+  },
+  "scan": "9880",
+  "window": "full",
+  "measurements_file": "measurements.h5",
+  "beam_center_yx": [
+    257.0,
+    357.0
+  ],
+  "positions_convention": "zero-based patch top-left (row, column), in object pixels",
+  "object_initializations": {
+    "ones": {
+      "object_initialization": "ones",
+      "detector_window": "full"
+    },
+    "uniform_seed0": {
+      "detector_window": "full",
+      "object_initialization": "uniform_real",
+      "object_seed": 0
+    },
+    "uniform_seed1": {
+      "detector_window": "full",
+      "object_initialization": "uniform_real",
+      "object_seed": 1
+    },
+    "uniform_seed2": {
+      "detector_window": "full",
+      "object_initialization": "uniform_real",
+      "object_seed": 2
+    }
+  },
+  "probe_key": "P0",
+  "object_keys": [
+    "O0_ones",
+    "O0_uniform_seed0",
+    "O0_uniform_seed1",
+    "O0_uniform_seed2"
+  ],
+  "measurements_sha256": "184642d481498171c5e4ffd90c563fbb5026258c6538910b025d1861ddfe9ee2",
+  "initial_probe": {
+    "illumination": "uniform",
+    "outer_diameter_um": 100.0,
+    "central_stop_diameter_um": 30.2,
+    "source": "Zoneplate_9keV_100um.mat",
+    "defocus_um": 550.4706736899229
+  },
+  "migration_source_hashes": {
+    "full_detector_inputs.py": "b209ccaf940377c259489633bbdbb0844bfa70eb384d10f1cbf166707e53ecaf"
+  },
+  "objects_file": "objects.h5",
+  "objects_sha256": "23eddcfe650bece98f554a313434dd90f3e028e4da8b9b553e43b5338d9adf0c",
+  "probes_file": "probes.h5",
+  "probes_sha256": "a9515ecc3abecf50f28fc523f5afde01941240962488fed553def7c365b52c75",
+  "probe_initializations": {
+    "P0": {
+      "illumination": "uniform",
+      "outer_diameter_um": 100.0,
+      "central_stop_diameter_um": 30.2,
+      "source": "Zoneplate_9keV_100um.mat",
+      "defocus_um": 550.4706736899229
+    },
+    "P0_D80_d36_z600_w50": {
+      "outer_diameter_um": 80.0,
+      "central_stop_diameter_um": 36.0,
+      "defocus_um": 600.0,
+      "gaussian_radius_um": 50.0,
+      "illumination": "Gaussian",
+      "normalization": "all valid full-detector measurements"
+    }
+  }
+}

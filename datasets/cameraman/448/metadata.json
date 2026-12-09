@@ -1,0 +1,120 @@
+{
+  "intensity_shape": [
+    287,
+    448,
+    448
+  ],
+  "probe_shape": [
+    448,
+    448
+  ],
+  "object_shape": [
+    812,
+    810
+  ],
+  "object_pixel_yx_m": [
+    8.406408003514295e-09,
+    8.406408003514295e-09
+  ],
+  "beam_center_yx": [
+    224,
+    224
+  ],
+  "detector_distance_m": 2.0409998893737793,
+  "wavelength_m": 1.3839066028594971e-10,
+  "detector_pixel_yx_m": [
+    7.500000356230885e-05,
+    7.500000356230885e-05
+  ],
+  "raw_detector_shape": [
+    1065,
+    1030
+  ],
+  "positions_convention": "zero-based patch top-left (row, column), in object pixels",
+  "object_keys": [
+    "O0_ones",
+    "O0_uniform_seed0",
+    "O0_uniform_seed1",
+    "O0_uniform_seed2",
+    "O0_uniform_0p5_1_seed0",
+    "O0_uniform_0p5_1_seed1",
+    "O0_uniform_0p5_1_seed2"
+  ],
+  "scan": "cameraman",
+  "window": "448",
+  "frames": 287,
+  "geometry_source": "../../9880/448",
+  "measurements_file": "measurements.h5",
+  "objects_file": "objects.h5",
+  "probes_file": "probes.h5",
+  "probe_key": "P0",
+  "probe_keys": [
+    "P0"
+  ],
+  "object_initializations": {
+    "ones": {
+      "source_file": "../../9880/448/objects.h5",
+      "source_key": "O0_ones"
+    },
+    "uniform_seed0": {
+      "source_file": "../../9880/448/objects.h5",
+      "source_key": "O0_uniform_seed0"
+    },
+    "uniform_seed1": {
+      "source_file": "../../9880/448/objects.h5",
+      "source_key": "O0_uniform_seed1"
+    },
+    "uniform_seed2": {
+      "source_file": "../../9880/448/objects.h5",
+      "source_key": "O0_uniform_seed2"
+    },
+    "uniform_0p5_1_seed0": {
+      "object_initialization": "uniform_real",
+      "object_seed": 0,
+      "detector_window": "448",
+      "generator": "C++ std::mt19937_64 seeded with object_seed, row-major, real = 0.5 + (engine() >> 12) * 2^-53, imaginary = 0",
+      "interval": "[0.5, 1)"
+    },
+    "uniform_0p5_1_seed1": {
+      "object_initialization": "uniform_real",
+      "object_seed": 1,
+      "detector_window": "448",
+      "generator": "C++ std::mt19937_64 seeded with object_seed, row-major, real = 0.5 + (engine() >> 12) * 2^-53, imaginary = 0",
+      "interval": "[0.5, 1)"
+    },
+    "uniform_0p5_1_seed2": {
+      "object_initialization": "uniform_real",
+      "object_seed": 2,
+      "detector_window": "448",
+      "generator": "C++ std::mt19937_64 seeded with object_seed, row-major, real = 0.5 + (engine() >> 12) * 2^-53, imaginary = 0",
+      "interval": "[0.5, 1)"
+    }
+  },
+  "initial_probe": {
+    "source_file": "../../9880/448/probes.h5",
+    "source_key": "P0",
+    "outer_diameter_um": 100.0,
+    "central_stop_diameter_um": 30.2,
+    "illumination": "uniform",
+    "scaling": "exact copy"
+  },
+  "truth_file": "../full/truth.h5",
+  "true_probe": {
+    "outer_diameter_um": 80.0,
+    "central_stop_diameter_um": 36.0,
+    "defocus_um": 600.0,
+    "gaussian_radius_um": 50.0,
+    "illumination": "Gaussian",
+    "propagation": "Fresnel",
+    "model": "9880 zone plate"
+  },
+  "noise_model": "none",
+  "normalization": "unit median full-frame valid intensity sum",
+  "window_origin_yx": [
+    33,
+    133
+  ],
+  "measurements_sha256": "0bb38bc02414b0743d5b5fcf34047d3d3b8a65e4ba903c5c216925dc62de8a06",
+  "objects_sha256": "30dd110af6a667ca3bfe7615eb260ddb6157173dd7562de4a8c84bbcbf08b619",
+  "probes_sha256": "5eaca88e2e4c2de5d9ff57d59612dc164dd11ed5d6d6bfb4e8c9102e1c7595c9"
+}

@@ -1,0 +1,152 @@
+{
+  "dataset": "20251118_ptycho_9394",
+  "frames": 287,
+  "raw_detector_shape": [
+    1065,
+    1030
+  ],
+  "raw_beam_center_yx": [
+    759.0,
+    453.0
+  ],
+  "wavelength_m": 1.3839066028594971e-10,
+  "detector_distance_m": 2.053999900817871,
+  "detector_pixel_yx_m": [
+    7.500000356230885e-05,
+    7.500000356230885e-05
+  ],
+  "intensity_divisor": 710094307.0,
+  "normalization": "one median valid full-frame count total, shared by all frames",
+  "optical_model_status": "Provisional zone-plate model; transferred from the 9880 study",
+  "raw_directory": "20251118_ptycho_9394_data_000001",
+  "axis_mapping": "row = motor z; column = motor x; positive signs; assumed motor unit = micrometre",
+  "full_metadata": "../full/metadata.json",
+  "detector_cropped": true,
+  "window_origin_yx": [
+    541,
+    239
+  ],
+  "scan": "9394",
+  "window": "448",
+  "measurements_file": "measurements.h5",
+  "beam_center_y": 224,
+  "beam_center_x": 224,
+  "beam_center_yx": [
+    224,
+    224
+  ],
+  "detector_shape": [
+    448,
+    448
+  ],
+  "probe_shape": [
+    448,
+    448
+  ],
+  "object_shape": [
+    633,
+    632
+  ],
+  "object_pixel_yx_m": [
+    8.459952053574446e-09,
+    8.459952053574447e-09
+  ],
+  "intensity_shape": [
+    287,
+    448,
+    448
+  ],
+  "positions_convention": "zero-based patch top-left (row, column), in object pixels",
+  "object_initializations": {
+    "ones": {
+      "detector_window": "448",
+      "object_initialization": "ones",
+      "legacy_source_npz": "9394_full_ones.npz",
+      "source_file": "../full/objects.h5",
+      "source_key": "O0_ones"
+    },
+    "uniform_seed0": {
+      "detector_window": "448",
+      "object_initialization": "uniform_real",
+      "object_seed": 0,
+      "legacy_source_npz": "9394_full_uniform_seed0.npz",
+      "source_file": "../full/objects.h5",
+      "source_key": "O0_uniform_seed0"
+    },
+    "uniform_seed1": {
+      "object_initialization": "uniform_real",
+      "object_seed": 1,
+      "detector_window": "448",
+      "legacy_source_npz": "9394_full_uniform_seed1.npz",
+      "source_file": "../full/objects.h5",
+      "source_key": "O0_uniform_seed1"
+    },
+    "uniform_seed2": {
+      "object_initialization": "uniform_real",
+      "object_seed": 2,
+      "detector_window": "448",
+      "legacy_source_npz": "9394_full_uniform_seed2.npz",
+      "source_file": "../full/objects.h5",
+      "source_key": "O0_uniform_seed2"
+    },
+    "uniform_0p5_1_seed0": {
+      "object_initialization": "uniform_real",
+      "object_seed": 0,
+      "detector_window": "448",
+      "generator": "C++ std::mt19937_64 seeded with object_seed, row-major, real = 0.5 + (engine() >> 12) * 2^-53, imaginary = 0",
+      "interval": "[0.5, 1)"
+    },
+    "uniform_0p5_1_seed1": {
+      "object_initialization": "uniform_real",
+      "object_seed": 1,
+      "detector_window": "448",
+      "generator": "C++ std::mt19937_64 seeded with object_seed, row-major, real = 0.5 + (engine() >> 12) * 2^-53, imaginary = 0",
+      "interval": "[0.5, 1)"
+    },
+    "uniform_0p5_1_seed2": {
+      "object_initialization": "uniform_real",
+      "object_seed": 2,
+      "detector_window": "448",
+      "generator": "C++ std::mt19937_64 seeded with object_seed, row-major, real = 0.5 + (engine() >> 12) * 2^-53, imaginary = 0",
+      "interval": "[0.5, 1)"
+    }
+  },
+  "probe_key": "P0",
+  "object_keys": [
+    "O0_ones",
+    "O0_uniform_seed0",
+    "O0_uniform_seed1",
+    "O0_uniform_seed2",
+    "O0_uniform_0p5_1_seed0",
+    "O0_uniform_0p5_1_seed1",
+    "O0_uniform_0p5_1_seed2"
+  ],
+  "measurements_sha256": "05212df0dc6a81801f130c83590f1c8cdd8be72ee055400141676e41d7585136",
+  "initial_probe": {
+    "source_file": "../full/probes.h5",
+    "source_key": "P0",
+    "derivation": "full initial probe restricted to the detector window in Fourier space"
+  },
+  "objects_file": "objects.h5",
+  "objects_sha256": "9ce59681e3897d252096956f090027df5e0631a50e7ff30478ee9fd33d01af00",
+  "probes_file": "probes.h5",
+  "probes_sha256": "b62db1cac2db48f920f4a4855e05264f3f23267b9fecd205fc4da70f1f7237ab",
+  "probe_initializations": {
+    "P0": {
+      "source_file": "../full/probes.h5",
+      "source_key": "P0",
+      "derivation": "full initial probe restricted to the detector window in Fourier space"
+    },
+    "P0_D80_d36_z600_w50": {
+      "outer_diameter_um": 80.0,
+      "central_stop_diameter_um": 36.0,
+      "defocus_um": 600.0,
+      "gaussian_radius_um": 50.0,
+      "illumination": "Gaussian",
+      "normalization": "all valid full-detector measurements",
+      "source_file": "../full/probes.h5",
+      "source_key": "P0_D80_d36_z600_w50",
+      "derivation": "full initial probe restricted to the detector window in Fourier space"
+    }
+  }
+}

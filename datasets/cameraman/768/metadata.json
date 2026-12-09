@@ -1,0 +1,119 @@
+{
+  "intensity_shape": [
+    287,
+    768,
+    768
+  ],
+  "probe_shape": [
+    768,
+    768
+  ],
+  "object_shape": [
+    1386,
+    1383
+  ],
+  "object_pixel_yx_m": [
+    4.9037380020500055e-09,
+    4.9037380020500055e-09
+  ],
+  "beam_center_yx": [
+    251,
+    347
+  ],
+  "detector_distance_m": 2.0409998893737793,
+  "wavelength_m": 1.3839066028594971e-10,
+  "detector_pixel_yx_m": [
+    7.500000356230885e-05,
+    7.500000356230885e-05
+  ],
+  "raw_detector_shape": [
+    1065,
+    1030
+  ],
+  "positions_convention": "zero-based patch top-left (row, column), in object pixels",
+  "object_keys": [
+    "O0_ones",
+    "O0_ones_phase_rms0p3_sigma8_seed0",
+    "O0_ones_phase_uniform_pi_seed0",
+    "O0_uniform_seed0",
+    "O0_uniform_seed1",
+    "O0_uniform_seed2"
+  ],
+  "scan": "cameraman",
+  "window": "768",
+  "frames": 287,
+  "geometry_source": "../../9880/768",
+  "measurements_file": "measurements.h5",
+  "objects_file": "objects.h5",
+  "probes_file": "probes.h5",
+  "probe_key": "P0",
+  "probe_keys": [
+    "P0"
+  ],
+  "object_initializations": {
+    "ones": {
+      "source_file": "../../9880/768/objects.h5",
+      "source_key": "O0_ones"
+    },
+    "uniform_seed0": {
+      "source_file": "../../9880/768/objects.h5",
+      "source_key": "O0_uniform_seed0"
+    },
+    "uniform_seed1": {
+      "source_file": "../../9880/768/objects.h5",
+      "source_key": "O0_uniform_seed1"
+    },
+    "uniform_seed2": {
+      "source_file": "../../9880/768/objects.h5",
+      "source_key": "O0_uniform_seed2"
+    },
+    "ones_phase_uniform_pi_seed0": {
+      "object_initialization": "unit_amplitude_iid_random_phase",
+      "object_seed": 0,
+      "generator": "NumPy PCG64 uniform",
+      "phase_interval_rad": "[-pi, pi)",
+      "derivation": "generated directly on this 768-window object grid",
+      "detector_window": "768"
+    },
+    "ones_phase_rms0p3_sigma8_seed0": {
+      "object_initialization": "unit_amplitude_smooth_random_phase",
+      "object_seed": 0,
+      "generator": "NumPy PCG64 standard_normal",
+      "gaussian_sigma_px": 8,
+      "gaussian_mode": "reflect",
+      "gaussian_truncate": 4,
+      "phase_rms_rad": 0.3,
+      "calibration_roi": "central 256 x 256 pixels",
+      "detrend": "subtract affine least-squares phase fitted on calibration ROI",
+      "derivation": "generated directly on this 768-window object grid",
+      "detector_window": "768"
+    }
+  },
+  "initial_probe": {
+    "source_file": "../../9880/768/probes.h5",
+    "source_key": "P0",
+    "outer_diameter_um": 100.0,
+    "central_stop_diameter_um": 30.2,
+    "illumination": "uniform",
+    "scaling": "exact copy"
+  },
+  "truth_file": "../full/truth.h5",
+  "true_probe": {
+    "outer_diameter_um": 80.0,
+    "central_stop_diameter_um": 36.0,
+    "defocus_um": 600.0,
+    "gaussian_radius_um": 50.0,
+    "illumination": "Gaussian",
+    "propagation": "Fresnel",
+    "model": "9880 zone plate"
+  },
+  "noise_model": "none",
+  "normalization": "unit median full-frame valid intensity sum",
+  "window_origin_yx": [
+    6,
+    10
+  ],
+  "measurements_sha256": "a11ced10a9017ef1b67248978ad870973df5e59bb78f98446cc7e0e83ec34c3c",
+  "objects_sha256": "ea7f79662b0c1b6910a89234b6476d590b558108d6bd28170175319c664014f4",
+  "probes_sha256": "7b39959f4be796865bbb9439c683d6faffecbffc3476962aef1cd898f877a116"
+}

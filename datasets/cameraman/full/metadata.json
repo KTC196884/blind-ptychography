@@ -1,0 +1,104 @@
+{
+  "intensity_shape": [
+    287,
+    1080,
+    1050
+  ],
+  "probe_shape": [
+    1080,
+    1050
+  ],
+  "object_shape": [
+    1946,
+    1887
+  ],
+  "object_pixel_yx_m": [
+    3.48710257923556e-09,
+    3.586734081499433e-09
+  ],
+  "beam_center_yx": [
+    257.0,
+    357.0
+  ],
+  "detector_distance_m": 2.0409998893737793,
+  "wavelength_m": 1.3839066028594971e-10,
+  "detector_pixel_yx_m": [
+    7.500000356230885e-05,
+    7.500000356230885e-05
+  ],
+  "raw_detector_shape": [
+    1065,
+    1030
+  ],
+  "positions_convention": "zero-based patch top-left (row, column), in object pixels",
+  "object_keys": [
+    "O0_ones",
+    "O0_uniform_seed0",
+    "O0_uniform_seed1",
+    "O0_uniform_seed2"
+  ],
+  "scan": "cameraman",
+  "window": "full",
+  "frames": 287,
+  "geometry_source": "../../9880/full",
+  "measurements_file": "measurements.h5",
+  "objects_file": "objects.h5",
+  "probes_file": "probes.h5",
+  "probe_key": "P0",
+  "probe_keys": [
+    "P0"
+  ],
+  "object_initializations": {
+    "ones": {
+      "source_file": "../../9880/full/objects.h5",
+      "source_key": "O0_ones"
+    },
+    "uniform_seed0": {
+      "source_file": "../../9880/full/objects.h5",
+      "source_key": "O0_uniform_seed0"
+    },
+    "uniform_seed1": {
+      "source_file": "../../9880/full/objects.h5",
+      "source_key": "O0_uniform_seed1"
+    },
+    "uniform_seed2": {
+      "source_file": "../../9880/full/objects.h5",
+      "source_key": "O0_uniform_seed2"
+    }
+  },
+  "initial_probe": {
+    "source_file": "../../9880/full/probes.h5",
+    "source_key": "P0",
+    "outer_diameter_um": 100.0,
+    "central_stop_diameter_um": 30.2,
+    "illumination": "uniform",
+    "scaling": "exact copy"
+  },
+  "truth_file": "truth.h5",
+  "true_probe": {
+    "outer_diameter_um": 80.0,
+    "central_stop_diameter_um": 36.0,
+    "defocus_um": 600.0,
+    "gaussian_radius_um": 50.0,
+    "illumination": "Gaussian",
+    "propagation": "Fresnel",
+    "model": "9880 zone plate"
+  },
+  "noise_model": "none",
+  "normalization": "unit median full-frame valid intensity sum",
+  "raw_detector_origin_yx": [
+    6,
+    10
+  ],
+  "object_source": "../object_source.h5",
+  "object_source_key": "object",
+  "object_resampling": "endpoint-aligned bilinear interpolation of the complex field",
+  "pre_normalization_median_energy": 0.20336360124548727,
+  "pupil_source_hashes": {
+    "Zoneplate_9keV_100um.mat": "6615f0e800362ae449549f88b661840820f1b2dc0fcd66f9637b29c4371128ba"
+  },
+  "truth_sha256": "8ca379bfec3115a4c05b8e9ded3adc402b4123dc2896012b1eca6ed75b0272c4",
+  "measurements_sha256": "be1396f08562f6caf7538a8d9428ab6e7373b95238479a71320dbe50b7ea2cfc",
+  "objects_sha256": "23eddcfe650bece98f554a313434dd90f3e028e4da8b9b553e43b5338d9adf0c",
+  "probes_sha256": "050cf128980f48bbb86da972ad4e7234177a5972faa5dfc15bc727c6e9184782"
+}
