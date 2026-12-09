@@ -24,14 +24,18 @@ Open [acquisition_768.ipynb](experiments/acquisition_768.ipynb) with the project
 
 Set `PTYCHO_RESULTS_ROOT` to select an external results directory. On macOS the default is `iCloud Drive/ptychography-results/`. Use one machine as the writer for a given results root. Multiple local workers can write distinct runs.
 
-| Path relative to the results root | Contents |
-|---|---|
-| `runs.csv` | Run IDs, datasets, windows, initial fields, gains, order, series and available field checkpoints |
-| `R0001/run.json` | Run configuration and code revision when known |
-| `R0001/sweep_0100.h5` | Complex `obj` and `probe`, actual scan orders, gains, sweep count and FFTW wisdom when available |
-| `R0001/history_sweep_0100.h5` | Optional per-sweep loss, gradient norms and available peak amplitudes |
-| `R0001/metrics.json` | Final relative diffraction amplitude error keyed by checkpoint filename |
-| `metrics.h5` | Scalar index with keys like `R0001/sweep_0100/relative_amplitude_error` and relative checkpoint paths |
-| `legacy_paths.csv` | Original path to new path for each migrated field or history |
+Browse results as `<dataset>_<window>/<object>/<probe>/a<alpha>_b<beta>_<order>/<series>/`. For example, `9880_768/O02/Gaussian/a0.5_b0.5_acquisition/acquisition_768/sweep_0200.h5` is the sweep-200 checkpoint for the independent random phase and Gaussian initial probe. The series keeps independent experiments with identical settings separate.
 
-Choose a run by its row in `runs.csv`. The number is a stable identifier. A different `series` can identify an independent repeat with the same numerical settings. Older unnamed checkpoints whose sweep count was unavailable locally retain the filename `baseline.h5` or `history_baseline.h5`. Read `parameters/sweeps` from the file to get its count. The original baseline, named checkpoints and wisdom replay are recorded separately when their common trajectory was unverified.
+| Initial object | Input key (without `O0_`) |
+|---|---|
+| O01 | `ones` |
+| O02 | `ones_phase_uniform_pi_seed0` |
+| O03 | `ones_phase_rms0p3_sigma8_seed0` |
+| O04, O05, O06 | `uniform_seed0`, `uniform_seed1`, `uniform_seed2` |
+| O07, O08, O09 | `uniform_0p5_1_seed0`, `uniform_0p5_1_seed1`, `uniform_0p5_1_seed2` |
+
+Probe directories `P0` and `Gaussian` correspond to the input keys `P0` and `P0_D80_d36_z600_w50`. See the [dataset guide](datasets/README.md) for their optical settings and object initialization formulas.
+
+Each run directory contains `run.json`, field checkpoints (`sweep_0100.h5`, etc.), optional companion histories (`history_sweep_0100.h5`) and any final amplitude errors in `metrics.json`. Older unnamed checkpoints retain `baseline.h5` where the sweep count was unavailable locally. Read `parameters/sweeps` for its count.
+
+At the results root, `runs.csv` maps stable IDs to run paths and configurations. The scalar index `metrics.h5` keeps keys such as `R0001/sweep_0100/relative_amplitude_error` and stores the current relative checkpoint path in the `checkpoint` attribute. For migrated files, `legacy_paths.csv` maps the original experiment path and former numbered path to the current path.

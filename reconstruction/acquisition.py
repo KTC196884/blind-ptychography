@@ -1,4 +1,4 @@
-"""Run one acquisition-order trajectory in a numbered results directory."""
+"""Run one acquisition-order trajectory in its parameter directory."""
 import json
 import math
 from pathlib import Path

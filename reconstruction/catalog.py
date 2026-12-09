@@ -1,8 +1,9 @@
-"""Numbered reconstruction runs. All paths stored in the catalog are relative."""
+"""Parameter-based reconstruction directories with stable run IDs. All paths stored in the catalog are relative."""
 import csv
 import fcntl
 import json
 import os
+import re
 from contextlib import contextmanager
 from pathlib import Path
 import tempfile
@@ -44,8 +45,39 @@ def write_json(path, data):
         tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
-def runs(root):
-    return sorted(p for p in root.glob("R[0-9]*") if p.is_dir() and p.name[1:].isdigit())
+OBJECT_CODES = {
+    "ones": "O01",
+    "ones_phase_uniform_pi_seed0": "O02",
+    "ones_phase_rms0p3_sigma8_seed0": "O03",
+    **{f"uniform_seed{i}": f"O0{i + 4}" for i in range(3)},
+    **{f"uniform_0p5_1_seed{i}": f"O0{i + 7}" for i in range(3)},
+}
+
+
+def run_path(config):
+    """Use the same physical path for a configuration on every results root."""
+    for field in ("dataset", "window", "object", "probe", "order", "series"):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", config[field]):
+            raise ValueError(f"Invalid {field}: {config[field]!r}")
+    obj = OBJECT_CODES.get(config["object"], "obj_" + config["object"])
+    probe = {"P0": "P0", "P0_D80_d36_z600_w50": "Gaussian"}.get(config["probe"], "probe_" + config["probe"])
+    step = f"a{float(config['alpha'])}_b{float(config['beta'])}_{config['order']}"
+    return Path(f"{config['dataset']}_{config['window']}") / obj / probe / step / config["series"]
+
+
+def entries(root):
+    """Read the parameter layout and previously allocated flat IDs."""
+    files = [*root.glob("R[0-9]*/run.json"), *root.glob("*/*/*/*/*/run.json")]
+    seen = set()
+    for path in sorted(files):
+        record = json.loads(path.read_text())
+        rid = record["run_id"]
+        if not re.fullmatch(r"R[0-9]+", rid) or rid in seen:
+            raise ValueError(f"Invalid or duplicate run ID {rid} in {path}")
+        if path.parent.relative_to(root) not in (Path(rid), run_path(record["configuration"])):
+            raise ValueError(f"Run configuration disagrees with {path}")
+        seen.add(rid)
+        yield path.parent, record
 
 
 def input_manifest(config, project):
@@ -70,25 +102,28 @@ def allocate(root, configs, revision=None, project=None):
     """Serialize ID allocation. An explicit series distinguishes independent replicates."""
     project = project or Path(__file__).resolve().parents[1]
     with lock(root):
-        folders = runs(root)
         known = {}
-        for folder in folders:
-            descriptor = json.loads((folder / "run.json").read_text())
+        number = 0
+        for folder, descriptor in entries(root):
+            number = max(number, int(descriptor["run_id"][1:]))
             signature = json.dumps(descriptor["configuration"], sort_keys=True)
             if signature in known:
                 raise ValueError(f"Duplicate configuration in {folder} and {known[signature]}")
             known[signature] = folder
-        number = max((int(p.name[1:]) for p in folders), default=0)
         selected = []
         for config in configs:
             key = json.dumps(config, sort_keys=True)
             if key not in known:
                 number += 1
-                folder = root / f"R{number:04d}"
+                rid = f"R{number:04d}"
+                folder = root / run_path(config)
+                folder.parent.mkdir(parents=True, exist_ok=True)
+                if folder.exists():
+                    raise FileExistsError(folder)
                 with tempfile.TemporaryDirectory(dir=root) as work:
                     candidate = Path(work) / folder.name
                     candidate.mkdir()
-                    write_json(candidate / "run.json", dict(run_id=folder.name, configuration=config,
+                    write_json(candidate / "run.json", dict(run_id=rid, configuration=config,
                                                            git_revision=revision, method="ePIE",
                                                            inputs=input_manifest(config, project)))
                     candidate.rename(folder)
@@ -103,16 +138,18 @@ def collect(root):
         with table.open("w", newline="") as stream, h5py.File(index, "w") as metrics:
             writer = csv.writer(stream)
             writer.writerow(["run_id", "series", "dataset", "window", "object", "probe", "alpha", "beta",
-                             "order", "field_checkpoints"])
-            for folder in runs(root):
-                config = json.loads((folder / "run.json").read_text())["configuration"]
+                             "order", "field_checkpoints", "run_path"])
+            for folder, record in sorted(entries(root), key=lambda item: item[1]["run_id"]):
+                config = record["configuration"]
+                rid = record["run_id"]
+                relative = folder.relative_to(root).as_posix()
                 fields = sorted(p.name for p in folder.glob("*.h5") if not p.name.startswith("history_"))
-                writer.writerow([folder.name, *(config[k] for k in
-                    ("series", "dataset", "window", "object", "probe", "alpha", "beta", "order")), " ".join(fields)])
+                writer.writerow([rid, *(config[k] for k in
+                    ("series", "dataset", "window", "object", "probe", "alpha", "beta", "order")), " ".join(fields), relative])
                 file = folder / "metrics.json"
                 for name, error in (json.loads(file.read_text()) if file.exists() else {}).items():
                     if name not in fields:
                         raise ValueError(f"Metric references missing field {folder / name}")
-                    key = f"{folder.name}/{Path(name).stem}/relative_amplitude_error"
+                    key = f"{rid}/{Path(name).stem}/relative_amplitude_error"
                     metrics[key] = error
-                    metrics[key].attrs["checkpoint"] = f"{folder.name}/{name}"
+                    metrics[key].attrs["checkpoint"] = f"{relative}/{name}"
