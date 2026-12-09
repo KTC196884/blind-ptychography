@@ -2,7 +2,6 @@
 #include <H5Cpp.h>
 #include <iostream>
 #include <iomanip>
-#include <sstream>
 #include <string_view>
 
 namespace {
@@ -83,10 +82,9 @@ void run_initial_fields(epie::Epie &solver, const Path &folder, const Options &o
         double gain = std::stod(step);
         for (const auto &order : orders) {
             const auto &table = schedules.at(order);
-            std::ostringstream filename;
-            filename << "sweep_" << std::setfill('0') << std::setw(4) << table.size() << ".h5";
-            const auto field_path = op.output / filename.str();
-            const auto history_path = op.output / ("history_" + filename.str());
+            const auto filename = "sweep" + std::to_string(table.size()) + ".h5";
+            const auto field_path = op.output / filename;
+            const auto history_path = op.output / ("history_" + filename);
             const bool need_fields = op.mode != OutputMode::history_only &&
                                      !result_exists(field_path, gain, gain, table);
             const bool need_history = op.mode != OutputMode::fields &&

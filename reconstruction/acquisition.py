@@ -23,7 +23,7 @@ def run_acquisition(root, folder, checkpoints, fft_threads=2):
         for sweep in sorted(set(checkpoints)):
             if sweep < 1:
                 raise ValueError("Sweep counts must be positive")
-            name = f"sweep_{sweep:04d}.h5"
+            name = f"sweep{sweep}.h5"
             if name in errors:
                 if not (folder / name).is_file():
                     raise FileNotFoundError(folder / name)
@@ -37,7 +37,7 @@ def run_acquisition(root, folder, checkpoints, fft_threads=2):
                            "--object", config["object"], "--probe", config["probe"], "--step",
                            str(float(config["alpha"])), "--order", "acquisition", "--report-error",
                            "--fft-threads", str(fft_threads)]
-                parents = [(int(p.stem[6:]), p) for p in folder.glob("sweep_*.h5")]
+                parents = [(int(p.stem[5:]), p) for p in folder.glob("sweep[0-9]*.h5")]
                 parents = [p for n, p in sorted(parents) if n < sweep]
                 if parents and not (folder / name).exists():
                     parent = parents[-1]

@@ -45,36 +45,57 @@ def write_json(path, data):
         tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
-OBJECT_CODES = {
-    "ones": "O01",
-    "ones_phase_uniform_pi_seed0": "O02",
-    "ones_phase_rms0p3_sigma8_seed0": "O03",
-    **{f"uniform_seed{i}": f"O0{i + 4}" for i in range(3)},
-    **{f"uniform_0p5_1_seed{i}": f"O0{i + 7}" for i in range(3)},
-}
+def default_codes():
+    return {
+        "object": {f"O{i}": name for i, name in enumerate((
+            "ones", "ones_phase_uniform_pi_seed0", "ones_phase_rms0p3_sigma8_seed0",
+            *(f"uniform_seed{i}" for i in range(3)),
+            *(f"uniform_0p5_1_seed{i}" for i in range(3))), start=1)},
+        "probe": {"P0": "P0", "P1": "P0_D80_d36_z600_w50"},
+        "stepsize": {"stepsize0": [0.5, 0.5], "stepsize1": [1.0, 1.0]},
+        "scan": {"scan0": "acquisition", **{f"scan{i+1}": f"random{i}" for i in range(3)}},
+    }
 
 
-def run_path(config):
-    """Use the same physical path for a configuration on every results root."""
+def load_codes(root):
+    file = root / "parameters.json"
+    return json.loads(file.read_text()) if file.exists() else default_codes()
+
+
+def run_path(config, codes=None, *, register=False):
+    """New parameter values receive permanent IDs under the results-root lock."""
+    if codes is None:
+        codes = default_codes()
     for field in ("dataset", "window", "object", "probe", "order", "series"):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", config[field]):
             raise ValueError(f"Invalid {field}: {config[field]!r}")
-    obj = OBJECT_CODES.get(config["object"], "obj_" + config["object"])
-    probe = {"P0": "P0", "P0_D80_d36_z600_w50": "Gaussian"}.get(config["probe"], "probe_" + config["probe"])
-    step = f"a{float(config['alpha'])}_b{float(config['beta'])}_{config['order']}"
-    return Path(f"{config['dataset']}_{config['window']}") / obj / probe / step / config["series"]
+    path = Path(f"{config['dataset']}_{config['window']}")
+    for kind, prefix, value in (("object", "O", config["object"]), ("probe", "P", config["probe"]),
+                                ("stepsize", "stepsize", [config["alpha"], config["beta"]]),
+                                ("scan", "scan", config["order"])):
+        table = codes[kind]
+        matches = [code for code, stored in table.items() if stored == value]
+        if not matches and register:
+            number = max(int(code[len(prefix):]) for code in table) + 1
+            matches = [f"{prefix}{number}"]
+            table[matches[0]] = value
+        if len(matches) != 1:
+            raise ValueError(f"Expected one {kind} code for {value!r}")
+        path /= matches[0]
+    return path / config["series"]
 
 
 def entries(root):
-    """Read the parameter layout and previously allocated flat IDs."""
-    files = [*root.glob("R[0-9]*/run.json"), *root.glob("*/*/*/*/*/run.json")]
+    if next(root.glob("R[0-9]*/run.json"), None) or next(root.glob("*/*/*/*/*/run.json"), None):
+        raise ValueError("Migrate the legacy results root before updating its catalog")
+    codes = load_codes(root)
     seen = set()
-    for path in sorted(files):
+    for path in sorted(root.glob("*/*/*/*/*/*/run.json")):
         record = json.loads(path.read_text())
         rid = record["run_id"]
-        if not re.fullmatch(r"R[0-9]+", rid) or rid in seen:
+        if not re.fullmatch(r"R[1-9][0-9]*", rid) or rid in seen:
             raise ValueError(f"Invalid or duplicate run ID {rid} in {path}")
-        if path.parent.relative_to(root) not in (Path(rid), run_path(record["configuration"])):
+        if path.parent.relative_to(root) != run_path(record["configuration"], codes):
             raise ValueError(f"Run configuration disagrees with {path}")
         seen.add(rid)
         yield path.parent, record
@@ -102,6 +123,7 @@ def allocate(root, configs, revision=None, project=None):
     """Serialize ID allocation. An explicit series distinguishes independent replicates."""
     project = project or Path(__file__).resolve().parents[1]
     with lock(root):
+        codes = load_codes(root)
         known = {}
         number = 0
         for folder, descriptor in entries(root):
@@ -115,8 +137,10 @@ def allocate(root, configs, revision=None, project=None):
             key = json.dumps(config, sort_keys=True)
             if key not in known:
                 number += 1
-                rid = f"R{number:04d}"
-                folder = root / run_path(config)
+                rid = f"R{number}"
+                folder = root / run_path(config, codes, register=True)
+                if not (root / "parameters.json").exists() or codes != load_codes(root):
+                    write_json(root / "parameters.json", codes)
                 folder.parent.mkdir(parents=True, exist_ok=True)
                 if folder.exists():
                     raise FileExistsError(folder)
@@ -139,7 +163,7 @@ def collect(root):
             writer = csv.writer(stream)
             writer.writerow(["run_id", "series", "dataset", "window", "object", "probe", "alpha", "beta",
                              "order", "field_checkpoints", "run_path"])
-            for folder, record in sorted(entries(root), key=lambda item: item[1]["run_id"]):
+            for folder, record in sorted(entries(root), key=lambda item: int(item[1]["run_id"][1:])):
                 config = record["configuration"]
                 rid = record["run_id"]
                 relative = folder.relative_to(root).as_posix()
