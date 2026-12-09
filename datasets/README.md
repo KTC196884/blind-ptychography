@@ -2,6 +2,8 @@
 
 [Measured-scan demo](measured_scan_demo.ipynb) 可選 `9394` 或 `9880`，用五張 raw frames 核對 intensity、mask 與 beam center，並顯示 initial fields 和 scan coverage。讀取 raw HDF5 需安裝 [preparation dependencies](9394/requirements-preparation.txt)。[Cameraman demo](cameraman/demo.ipynb) 顯示模擬資料與 ground truth。
 
+Dataset 準備、展示用 notebooks 和 tests 沿用 Python 環境及 repo 根目錄的 `requirements.txt`。若 768 inputs 缺少 random-phase objects，可在 repo 根目錄執行 `python -m datasets.prepare_phase_object`。還原時由 [C++ 實驗設定](../experiments/acquisition_768.cpp) 選取已準備的 HDF5 keys。
+
 Inputs 使用本機的 `datasets/<dataset>/<window>/`。Results 使用 dataset 和 window 合併的第一層，例如 `9880_768`。目錄編號如 `O2`、`P1` 對應原始 HDF5 keys，實際生成方法見下表。[Results 命名與編號](../README.md#results)
 
 ---

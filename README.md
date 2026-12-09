@@ -6,23 +6,40 @@ C++20 ePIE reconstruction for measured scans 9394 and 9880 and the simulated Cam
 
 ## Build and run
 
-Install a C++20 compiler, CMake, FFTW with threads and HDF5 with C++ support. On macOS with Homebrew:
+Build from the repository root on macOS or Linux with a C++20 compiler, CMake, HDF5 C++, threaded FFTW and nlohmann/json. On macOS with Homebrew:
 
 ```sh
-brew install cmake fftw hdf5
+brew install cmake fftw hdf5 nlohmann-json
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-python3 -m venv .venv
-source .venv/bin/activate
+./build/run_epie acquisition-768 --plan
+```
+
+The plan prints the parameter combinations and checkpoint schedule without opening inputs or writing results. Edit [acquisition_768.cpp](experiments/acquisition_768.cpp) and rebuild to change the experiment. The default grid compares three datasets, three initial objects and two initial probes with acquisition order and equal gains of 0.5. Two native worker processes can run concurrently, each using two FFTW threads for new plans.
+
+With prepared HDF5 inputs under `datasets/<dataset>/<window>/`, run:
+
+```sh
+./build/run_epie acquisition-768
+```
+
+The batch saves sweep 100, resumes to sweep 200, updates the catalog and prints the final relative amplitude errors. Repeating the command reuses completed checkpoints and metrics. Use `--root PROJECT` to select the input checkout and `--results DIR` to select an output root. A distinct series in the C++ configuration identifies an independent repeat. Acquisition order is generated in memory. For a named order, set the batch's `orders_file` to an HDF5 schedule covering every requested sweep.
+
+The low-level single-run CLI supports explicit order files, history, FFTW replay and continuation. Run `./build/run_epie --help` for its arguments. A continuation restores the plan and threads saved in the parent. [ptychography_metrics.cpp](reconstruction/ptychography_metrics.cpp) implements diffraction errors and field comparisons separately from the solver.
+
+---
+
+## Python dataset tools
+
+Python is used for dataset preparation, demonstrations and their tests. The [dataset guide](datasets/README.md) describes the inputs and initial field generators. Prepare missing phase objects before launching a new 768 experiment. From the repository root, with the dataset environment activated:
+
+```sh
 python -m pip install -r requirements.txt
+python -m datasets.prepare_phase_object
 python -m unittest discover -s tests
 ```
 
-CMake builds one executable, `build/run_epie`, directly from the reconstruction, HDF5 I/O and metrics sources. The entire `build/` directory is generated and can be rebuilt with the commands above.
-
-The Git checkout contains code, manifests, notebooks and small reference scan-order tables. Keep private inputs, papers, questions and slides on the local machine. Supply the prepared input files `measurements.h5`, `objects.h5` and `probes.h5` under `datasets/<dataset>/<window>/` before computing new fields. The measured-data preparation and Cameraman simulation share the initializers described in the [dataset guide](datasets/README.md).
-
-Open [acquisition_768.ipynb](experiments/acquisition_768.ipynb) with the project Python environment. It compares three initial objects and two initial probes with acquisition order and equal gains of 0.5. The notebook defaults to at most two concurrent native processes, each using two FFTW threads for new plans. Calling the binary directly starts one process and defaults to two FFTW threads. A continuation restores the parent checkpoint's plan and thread count. The native options are listed by `build/run_epie --help`.
+An existing dataset virtual environment can be reused. For a fresh environment run `python3 -m venv .venv` and `source .venv/bin/activate` first. Keep private HDF5 inputs, papers, questions and slides local. The Git checkout includes the source, manifests, dataset notebooks and reference scan-order tables.
 
 ---
 
@@ -45,6 +62,6 @@ The path is `<dataset>_<window>/<object>/<probe>/<step size>/<scan order>/<serie
 
 The dataset guide describes the [initial field formulas](datasets/README.md). The results root stores the full mapping in `parameters.json`. The catalog assigns new settings the next available code. Each run's `run.json` records the input keys, numerical parameters and run ID.
 
-Field checkpoints contain complex `obj` and `probe`, gains and the actual scan order table. Optional files such as `history_sweep100.h5` hold per-sweep solver diagnostics. Final diffraction amplitude errors live in `metrics.json`. The derived index `metrics.h5` stores scalar keys such as `R1/sweep100/relative_amplitude_error` and relative checkpoint paths. Use `runs.csv` to find a run and `legacy_paths.csv` to translate earlier paths.
+Field checkpoints contain complex `obj` and `probe`, gains and the actual scan order table. Optional files such as `history_sweep100.h5` hold per-sweep solver diagnostics. Final diffraction amplitude errors live in `metrics.json`. The derived index `metrics.h5` stores scalar keys such as `R1/sweep100/relative_amplitude_error` and relative checkpoint paths. Use `runs.csv` to find a run by its configuration and current checkpoint directory.
 
 ---
