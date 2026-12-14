@@ -1,5 +1,6 @@
 #include "experiment.hpp"
 #include <H5Cpp.h>
+#include <algorithm>
 #include <iostream>
 #include <iomanip>
 #include <string_view>

@@ -25,6 +25,8 @@ With prepared HDF5 inputs under `datasets/<dataset>/<window>/`, run:
 
 The batch saves sweep 100, resumes to sweep 200, updates the catalog and prints the final relative amplitude errors. Repeating the command reuses completed checkpoints and metrics. Use `--root PROJECT` to select the input checkout and `--results DIR` to select an output root. A distinct series in the C++ configuration identifies an independent repeat. Acquisition order is generated in memory. For a named order, set the batch's `orders_file` to an HDF5 schedule covering every requested sweep.
 
+[run_epie.cpp](reconstruction/run_epie.cpp) dispatches single and batch runs. Both use [checkpoint.cpp](reconstruction/checkpoint.cpp) for loading, continuation and saving. The C++ interface in [epie.hpp](reconstruction/epie.hpp) updates the object and probe in place. Follow `reconstruct → epie_sweep → update_frame` in [epie.cpp](reconstruction/epie.cpp) for the numerical steps. With history enabled, `evaluate_history` computes loss and gradients at the end of each sweep.
+
 The low-level single-run CLI supports explicit order files, history, FFTW replay and continuation. Run `./build/run_epie --help` for its arguments. A continuation restores the plan and threads saved in the parent. [ptychography_metrics.cpp](reconstruction/ptychography_metrics.cpp) implements diffraction errors and field comparisons separately from the solver.
 
 ---

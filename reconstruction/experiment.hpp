@@ -2,6 +2,7 @@
 
 #include "hdf5_io.hpp"
 #include <nlohmann/json.hpp>
+#include <optional>
 
 namespace experiment {
 using ptycho::Path;

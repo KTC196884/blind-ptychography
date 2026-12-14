@@ -1,5 +1,6 @@
 #include "experiment.hpp"
 #include <H5Cpp.h>
+#include <algorithm>
 #include <iostream>
 
 namespace experiment {
@@ -52,14 +53,14 @@ CheckpointResult reconstruct(const Options &op, const Config &cfg, const Orders 
     if (!source.empty() && !(resume && op.allow_new_plan &&
         !H5::H5File(source.string(), H5F_ACC_RDONLY).nameExists("fftw")))
         wisdom = read_fftw_wisdom(source);
-    epie::Epie solver(wisdom ? wisdom->threads : op.fft_threads);
-    if (wisdom) solver.prepare(probe, &*wisdom);
-    Orders remaining(orders.begin() + previous.size(), orders.end());
+    const epie::Frames frames{m.positions, m.amplitudes, {m.mask.get(), m.mask_size}, m.beam_center_yx};
+    const epie::Parameters params{cfg.alpha, cfg.beta, op.fft_threads};
+    const auto remaining = std::span(orders).subspan(previous.size());
     std::vector<epie::SweepHistory> rows;
-    auto [O,P] = solver.reconstruct(std::move(obj), std::move(probe), m.positions, m.amplitudes,
-        {m.mask.get(), m.mask_size}, remaining, m.beam_center_yx, cfg.alpha, cfg.beta, save_rows ? &rows : nullptr);
+    auto plan = epie::reconstruct(obj, probe, frames, remaining, params,
+                                  save_rows ? &rows : nullptr, wisdom ? &*wisdom : nullptr);
     if (save_fields) {
-        save_result(field, cfg.alpha, cfg.beta, orders, O, P, solver.wisdom());
+        save_result(field, cfg.alpha, cfg.beta, orders, obj, probe, plan);
         std::cout << "Saved " << field << std::endl;
     }
     if (save_rows) {
@@ -70,6 +71,6 @@ CheckpointResult reconstruct(const Options &op, const Config &cfg, const Orders 
         save_history(diagnostics, cfg.alpha, cfg.beta, orders, history);
         std::cout << "Saved " << diagnostics << std::endl;
     }
-    return {true, error(O, P)};
+    return {true, error(obj, probe)};
 }
 }

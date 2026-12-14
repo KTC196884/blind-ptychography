@@ -1,3 +1,4 @@
+#include "epie.hpp"
 #include <algorithm>
 #include <limits>
 #include <numbers>
@@ -9,49 +10,6 @@
 #include <fftw3.h>
 #include <span>
 #include <vector>
-
-// Keep the public input types and function declarations identical in both standalone files.
-#ifndef PTYCHOGRAPHY_PUBLIC_TYPES_DEFINED
-#define PTYCHOGRAPHY_PUBLIC_TYPES_DEFINED
-namespace ptycho {
-using Complex = std::complex<double>;
-using std::size_t;
-
-// Row-major complex image; returned images own their buffers.
-struct Field {
-    int height, width;
-    std::vector<Complex> values;
-
-    Complex &operator()(int row, int col) {
-        return values[size_t(row) * width + col];
-    }
-    const Complex &operator()(int row, int col) const {
-        return values[size_t(row) * width + col];
-    }
-};
-
-struct Position {
-    double y, x;
-};
-
-double relative_amplitude_error(const Field &object, const Field &probe,
-                                std::span<const Position> positions,
-                                std::span<const double> amplitudes, std::span<const bool> mask,
-                                std::array<int, 2> beam_center_yx, int fft_threads = 4);
-double symmetry_relative_amplitude_error(const Field &object, const Field &probe,
-                                std::span<const Position> positions,
-                                std::span<const double> amplitudes, std::span<const bool> mask,
-                                std::array<int, 2> beam_center_yx, int fft_threads = 4);
-} // namespace ptycho
-namespace epie {
-using ptycho::Complex;
-using ptycho::Field;
-using ptycho::Position;
-using ptycho::relative_amplitude_error;
-using ptycho::symmetry_relative_amplitude_error;
-using std::size_t;
-} // namespace epie
-#endif
 
 namespace ptycho {
 // Divide the residual norm by the geometric mean of the two signal norms.

@@ -10,6 +10,7 @@ find_library(FFTW_THREADS_LIBRARY fftw3_threads REQUIRED)
 
 add_executable(run_epie
     reconstruction/run_epie.cpp
+    reconstruction/epie.cpp
     reconstruction/hdf5_io.cpp
     reconstruction/checkpoint.cpp
     reconstruction/batch.cpp
