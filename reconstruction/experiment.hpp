@@ -18,10 +18,10 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Config, dataset, window, object, probe, alpha
 struct Batch {
     std::vector<Config> configs;
     std::vector<int> checkpoints;
-    int workers, fft_threads;
+    int workers, fft_threads, omp_threads;
     Path orders_file = "datasets/scan_orders.h5";
 };
-Batch acquisition_768();
+Batch comparison_768();
 int batch_main(int argc, char **argv);
 
 struct Record {
@@ -47,7 +47,8 @@ public:
 struct Options {
     Path project, output, resume, wisdom;
     int fft_threads = 2;
-    bool fields = true, history = false, report_error = false, allow_new_plan = false;
+    bool report_error = false, allow_new_plan = false;
+    const ptycho::Measurements *shared = nullptr;
 };
 struct CheckpointResult {
     bool saved;

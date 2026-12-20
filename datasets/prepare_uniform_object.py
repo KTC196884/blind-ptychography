@@ -22,7 +22,7 @@ def prepare(dataset, seed):
     with h5py.File(geometry) as data:
         pitch = data["object_pixel_yx_m"][()]
 
-    for size in ("full", "448", "768"):
+    for size in ("full", "768"):
         source = folder / size / "objects.h5"
         initial = obj
         if size != "full":

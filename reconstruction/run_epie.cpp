@@ -1,28 +1,32 @@
 #include "experiment.hpp"
 #include <H5Cpp.h>
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
 #include <iomanip>
 #include <string_view>
 
 namespace {
 using namespace ptycho;
-enum class OutputMode { fields, fields_and_history, history_only };
-
 struct Options {
-    OutputMode mode = OutputMode::fields;
     bool report_error = false, allow_new_plan = false;
     int fft_threads = 2;
     Path root = ".", output, orders, resume_from, wisdom_from;
     std::map<std::string, std::string> filters;
 };
 
-const char *usage =
-    "run_epie acquisition-768 [--root PROJECT] [--results DIR] [--plan]\n"
-    "run_epie --root PROJECT --output RUN_DIR --orders FILE --scan DATASET --window WINDOW\n"
-    "  --object NAME --probe NAME --step 0.5|1.0 --order NAME [--fft-threads N] [--report-error]\n"
-    "  [--history | --history-only] [--resume-from FIELD.h5 | --wisdom-from FIELD.h5]\n"
-    "  [--allow-new-plan] allows legacy continuation when FFTW wisdom is missing.\n";
+std::string usage() {
+    const bool exact = epie::exact_method();
+    const std::string command = exact ? "run_exact_epie" : "run_epie";
+    return (exact ? std::string{} : command + " compare-768 [--through 10|40|100] [--object NAME] [--root PROJECT] [--results DIR] [--plan]\n")
+        + command + " collect\n"
+        + command + " --root PROJECT --output RUN_DIR --orders FILE --scan DATASET --window WINDOW\n"
+        "  --object NAME --probe NAME" + (exact ? "" : " --step 0.5|1.0") +
+        " --order NAME [--fft-threads N] [--report-error]\n"
+        "  [--resume-from FIELD.h5 | --wisdom-from FIELD.h5] [--allow-new-plan]\n"
+        "  Fields, sweep history and per-frame gains are always saved.\n"
+        + (exact ? "  Minimize frame amplitude loss over nonnegative steps (alpha for P, beta for O). Excludes ones.\n  Break numerical ties by minimum relative displacement.\n" : "");
+}
 
 Options parse(int argc, char **argv) {
     Options op;
@@ -30,13 +34,6 @@ Options parse(int argc, char **argv) {
         std::string key = argv[i];
         if (key == "--report-error") { op.report_error = true; continue; }
         if (key == "--allow-new-plan") { op.allow_new_plan = true; continue; }
-        if (key == "--history" || key == "--history-only") {
-            auto mode = key == "--history" ? OutputMode::fields_and_history : OutputMode::history_only;
-            if (op.mode != OutputMode::fields && op.mode != mode)
-                throw std::runtime_error("Choose either --history or --history-only");
-            op.mode = mode;
-            continue;
-        }
         if (i+1 == argc) throw std::runtime_error("Missing value for " + key);
         std::string value = argv[++i];
         if (key == "--root") op.root = value;
@@ -55,9 +52,10 @@ Options parse(int argc, char **argv) {
     }
     if (!op.resume_from.empty() && !op.wisdom_from.empty())
         throw std::runtime_error("Choose either --resume-from or --wisdom-from");
-    if (op.report_error && op.mode == OutputMode::history_only)
-        throw std::runtime_error("--report-error requires saved fields");
-    if (op.output.empty() || op.filters.size() != 6) throw std::runtime_error(usage);
+    if (epie::exact_method() == op.filters.contains("--step"))
+        throw std::runtime_error("Only the fixed solver requires --step");
+    if (op.output.empty() || op.filters.size() != (epie::exact_method() ? 5 : 6))
+        throw std::runtime_error(usage());
     if (op.orders.empty()) op.orders = op.root / "datasets/scan_orders.h5";
     return op;
 }
@@ -65,8 +63,8 @@ Options parse(int argc, char **argv) {
 void run(const Options &op) {
     auto schedules = read_scan_orders(op.orders);
     const auto &f = op.filters;
-    const auto &step = f.at("--step");
-    if (step != "0.5" && step != "1.0") throw std::runtime_error("Unknown --step: " + step);
+    const std::string step = epie::exact_method() ? "0" : f.at("--step");
+    if (!epie::exact_method() && step != "0.5" && step != "1.0") throw std::runtime_error("Unknown --step: " + step);
     experiment::Config cfg{f.at("--scan"), f.at("--window"), f.at("--object"), f.at("--probe"),
                            std::stod(step), std::stod(step), f.at("--order"), ""};
     for (auto key : {"--scan", "--window", "--object", "--probe"}) {
@@ -75,12 +73,11 @@ void run(const Options &op) {
             throw std::runtime_error(std::string("Invalid ") + key);
     }
     experiment::Options options{op.root, op.output, op.resume_from, op.wisdom_from,
-        op.fft_threads, op.mode != OutputMode::history_only, op.mode != OutputMode::fields,
-        op.report_error, op.allow_new_plan};
+        op.fft_threads, op.report_error, op.allow_new_plan};
     auto allowed = [](const std::string &v, std::initializer_list<std::string_view> choices) {
         return std::find(choices.begin(), choices.end(), v) != choices.end();
     };
-    if (!allowed(cfg.dataset, {"9394", "9880", "cameraman"}) || !allowed(cfg.window, {"full", "448", "768"}) ||
+    if (!allowed(cfg.dataset, {"9394", "9880", "cameraman"}) || !allowed(cfg.window, {"full", "768"}) ||
         !allowed(cfg.probe, {"P0", "P0_D80_d36_z600_w50"})) throw std::runtime_error("Unknown scan, window or probe");
     auto [saved,error] = experiment::reconstruct(options, cfg, schedules.at(cfg.order));
     if (error) std::cout << "relative_amplitude_error " << std::setprecision(17) << *error << std::endl;
@@ -90,13 +87,22 @@ void run(const Options &op) {
 
 int main(int argc, char **argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--help") {
-        std::cout << usage;
+        std::cout << usage();
         return 0;
     }
     try {
+        // Keep idle pixel threads from competing with FFTW. Honour shell overrides.
+        if (!epie::exact_method() && setenv("OMP_WAIT_POLICY", "PASSIVE", 0) != 0)
+            throw std::runtime_error("Cannot set the OpenMP wait policy");
         H5::Exception::dontPrint();
-        if (argc > 1 && std::string_view(argv[1]) == "acquisition-768")
+        if (argc == 2 && std::string_view(argv[1]) == "collect") {
+            experiment::collect(experiment::results_root());
+            return 0;
+        }
+        if (argc > 1 && std::string_view(argv[1]) == "compare-768") {
+            if (epie::exact_method()) throw std::runtime_error("compare-768 is available only for fixed ePIE");
             return experiment::batch_main(argc, argv);
+        }
         run(parse(argc, argv));
     } catch (const H5::Exception &e) {
         std::cerr << e.getDetailMsg() << '\n';

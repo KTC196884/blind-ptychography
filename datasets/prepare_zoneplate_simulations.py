@@ -115,10 +115,10 @@ def prepare_window(staging, window):
 def main():
     with TemporaryDirectory(dir=DATASET) as tmp:
         staging = Path(tmp)
-        for window in ('full', '768', '448'):
+        for window in ('full', '768'):
             prepare_window(staging, window)
             print('Prepared', window, flush=True)
-        for window in ('full', '768', '448'):
+        for window in ('full', '768'):
             target = DATASET / window
             target.mkdir(exist_ok=True)
             for p in (staging / window).iterdir():

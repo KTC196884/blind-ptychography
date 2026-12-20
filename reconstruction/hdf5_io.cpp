@@ -1,3 +1,4 @@
+#include "amplitude_search.hpp"
 #include "hdf5_io.hpp"
 #include <H5Cpp.h>
 #include <climits>
@@ -124,8 +125,8 @@ Orders read_checkpoint_orders(const Path &path) {
     return read_orders(f.openDataSet("parameters/scan_orders"));
 }
 
-std::vector<epie::SweepHistory> read_history(const Path &path, double alpha, double beta, const Orders &orders) {
-    require(result_exists(path, alpha, beta, orders, true), "Missing checkpoint history: " + path.string());
+std::vector<epie::SweepHistory> read_history(const Path &path, const epie::Parameters &settings, const Orders &orders) {
+    require(result_exists(path, settings, orders, true), "Missing checkpoint history: " + path.string());
     H5File f(path.string(), H5F_ACC_RDONLY);
     std::vector<int> sweep(orders.size());
     f.openDataSet("history/sweep").read(sweep.data(), PredType::NATIVE_INT);
@@ -137,22 +138,48 @@ std::vector<epie::SweepHistory> read_history(const Path &path, double alpha, dou
     auto loss = column("history/loss");
     auto pg = column("history/probe_gradient_norm");
     auto og = column("history/object_gradient_norm");
-    // Legacy checkpoints did not record peaks. Preserve missing values on resume.
-    const bool has_peaks = f.nameExists("history/probe_max_abs");
-    std::vector<double> probe_peak, object_peak;
-    if (has_peaks) {
-        probe_peak = column("history/probe_max_abs");
-        object_peak = column("history/object_max_abs");
+    const auto probe_peak = column("history/probe_max_abs");
+    const auto object_peak = column("history/object_max_abs");
+    const size_t n = orders.front().size();
+    auto gains = [&](const char *key) {
+        std::vector<double> values(n * orders.size());
+        dataset(f,key,{orders.size(),n}).read(values.data(),PredType::NATIVE_DOUBLE);
+        return values;
+    };
+    auto a = gains("history/alpha"), b = gains("history/beta");
+    std::vector<double> gap, evaluations, counts, displacement;
+    std::vector<epie::search::Region> regions;
+    size_t offset=0;
+    if(epie::exact_method()){
+        gap=gains("history/relative_gap");
+        evaluations=gains("history/evaluations");
+        counts=gains("history/region_counts");
+        displacement=gains("history/relative_displacement_sq");
+        auto ds=f.openDataSet("history/regions");
+        const auto dims=shape(ds);
+        require(dims.size()==2 && dims[1]==10 && dims[0]>0,"Invalid search regions");
+        regions.resize(dims[0]);
+        ds.read(regions.data(),PredType::NATIVE_DOUBLE);
     }
     std::vector<epie::SweepHistory> history;
     for (size_t i = 0; i < sweep.size(); ++i) {
         require(sweep[i] == int(i + 1), "Invalid checkpoint history sweep");
-        history.push_back({i + 1, loss[i], pg[i], og[i]});
-        if (has_peaks) {
-            history.back().probe_max_abs = probe_peak[i];
-            history.back().object_max_abs = object_peak[i];
+        history.push_back({i+1,loss[i],pg[i],og[i],probe_peak[i],object_peak[i],
+                           {a.begin()+i*n,a.begin()+(i+1)*n}, {b.begin()+i*n,b.begin()+(i+1)*n}});
+        if(epie::exact_method()){
+            history.back().relative_gap.assign(gap.begin()+i*n,gap.begin()+(i+1)*n);
+            history.back().displacement_sq.assign(displacement.begin()+i*n,displacement.begin()+(i+1)*n);
+            history.back().evaluations.assign(evaluations.begin()+i*n,evaluations.begin()+(i+1)*n);
+            for(size_t j=i*n;j<(i+1)*n;++j) {
+                const double count=counts[j];
+                require(count>=1 && count<=regions.size()-offset && count==std::floor(count),
+                        "Invalid search region count");
+                history.back().regions.emplace_back(regions.begin()+offset,regions.begin()+offset+size_t(count));
+                offset+=size_t(count);
+            }
         }
     }
+    require(offset==regions.size(),"Excess search regions");
     return history;
 }
 
@@ -180,23 +207,38 @@ std::map<std::string, Orders> read_scan_orders(const Path &path) {
     return schedules;
 }
 
-bool result_exists(const Path &path, double alpha, double beta, const Orders &orders, bool history_only) {
+bool result_exists(const Path &path, const epie::Parameters &settings, const Orders &orders, bool is_history) {
     if (!std::filesystem::exists(path)) return false;
     H5File f(path.string(), H5F_ACC_RDONLY);
+    const int rule = scalar<int>(f,"parameters/exact",PredType::NATIVE_INT);
+    if(epie::exact_method())
+        require(f.nameExists("parameters/minimum_relative_displacement") &&
+                scalar<double>(f,"parameters/minimum_relative_displacement",PredType::NATIVE_DOUBLE)==1 &&
+                f.nameExists("parameters/search_diameter_tolerance") &&
+                scalar<double>(f,"parameters/search_diameter_tolerance",PredType::NATIVE_DOUBLE)==epie::search::diameter_tolerance &&
+                f.nameExists("parameters/amplitude_gap_tolerance") &&
+                scalar<double>(f,"parameters/amplitude_gap_tolerance",PredType::NATIVE_DOUBLE)==epie::search::relative_tolerance,
+                "Wrong objective or tolerance: "+path.string());
+    require(rule == int(epie::exact_method()), "Checkpoint step rule differs: " + path.string());
     require(scalar<int>(f,"parameters/sweeps",PredType::NATIVE_INT) == int(orders.size()) &&
-            scalar<double>(f,"parameters/alpha",PredType::NATIVE_DOUBLE) == alpha &&
-            scalar<double>(f,"parameters/beta",PredType::NATIVE_DOUBLE) == beta &&
+            (rule || (scalar<double>(f,"parameters/alpha",PredType::NATIVE_DOUBLE) == settings.alpha &&
+                      scalar<double>(f,"parameters/beta",PredType::NATIVE_DOUBLE) == settings.beta)) &&
             read_orders(f.openDataSet("parameters/scan_orders")) == orders,
             "Conflicting result: " + path.string());
-    if (history_only) {
+    if (is_history) {
         for (const char *key : {"history/sweep", "history/loss", "history/probe_gradient_norm", "history/object_gradient_norm"})
             dataset(f, key, {orders.size()});
-        const bool has_peaks = f.nameExists("history/probe_max_abs");
-        require(has_peaks == f.nameExists("history/object_max_abs"), "Incomplete peak history in " + path.string());
-        if (has_peaks) {
-            dataset(f, "history/probe_max_abs", {orders.size()});
-            dataset(f, "history/object_max_abs", {orders.size()});
+        dataset(f, "history/probe_max_abs", {orders.size()});
+        dataset(f, "history/object_max_abs", {orders.size()});
+        if(epie::exact_method()) {
+            for (const auto *name : {"history/relative_gap","history/evaluations","history/relative_displacement_sq","history/region_counts"})
+                dataset(f,name,{orders.size(),orders.front().size()});
+            auto dims=shape(f.openDataSet("history/regions"));
+            require(dims.size()==2 && dims[1]==10 && dims[0]>=orders.size()*orders.front().size(),
+                    "Invalid search cover");
         }
+        for (const auto *name : {"history/alpha","history/beta"})
+            dataset(f,name,{orders.size(),orders.front().size()});
     } else {
         require(shape(f.openDataSet("obj")).size() == 2 && shape(f.openDataSet("probe")).size() == 2,
                 "Invalid fields in " + path.string());
@@ -205,7 +247,7 @@ bool result_exists(const Path &path, double alpha, double beta, const Orders &or
 }
 
 template<class Write>
-static void save_run(const Path &path, double alpha, double beta, const Orders &orders, bool history_only, Write write) {
+static void save_run(const Path &path, const epie::Parameters &settings, const Orders &orders, bool is_history, Write write) {
     std::filesystem::create_directories(path.parent_path());
     auto tmp = path.string() + ".tmp." + std::to_string(getpid());
     try {
@@ -214,8 +256,19 @@ static void save_run(const Path &path, double alpha, double beta, const Orders &
             auto params = f.createGroup("parameters");
             int sweeps = int(orders.size());
             DataSpace scalar_space(H5S_SCALAR);
-            params.createDataSet("alpha", PredType::NATIVE_DOUBLE, scalar_space).write(&alpha, PredType::NATIVE_DOUBLE);
-            params.createDataSet("beta", PredType::NATIVE_DOUBLE, scalar_space).write(&beta, PredType::NATIVE_DOUBLE);
+            const int exact = epie::exact_method();
+            params.createDataSet("exact", PredType::NATIVE_INT, scalar_space).write(&exact, PredType::NATIVE_INT);
+            auto parameter=[&](const char *name, double v) {
+                params.createDataSet(name,PredType::NATIVE_DOUBLE,scalar_space).write(&v,PredType::NATIVE_DOUBLE);
+            };
+            if(exact) {
+                parameter("minimum_relative_displacement",1);
+                parameter("amplitude_gap_tolerance",epie::search::relative_tolerance);
+                parameter("search_diameter_tolerance",epie::search::diameter_tolerance);
+            } else {
+                parameter("alpha",settings.alpha);
+                parameter("beta",settings.beta);
+            }
             params.createDataSet("sweeps", PredType::NATIVE_INT, scalar_space).write(&sweeps, PredType::NATIVE_INT);
             std::vector<int> flat;
             for (const auto &row : orders) flat.insert(flat.end(), row.begin(), row.end());
@@ -227,7 +280,7 @@ static void save_run(const Path &path, double alpha, double beta, const Orders &
         // Publish a complete file without replacing a concurrent writer's result.
         std::error_code ec;
         std::filesystem::create_hard_link(tmp, path, ec);
-        if (ec && (ec != std::errc::file_exists || !result_exists(path, alpha, beta, orders, history_only)))
+        if (ec && (ec != std::errc::file_exists || !result_exists(path, settings, orders, is_history)))
             throw std::system_error(ec, path.string());
     } catch (...) {
         std::filesystem::remove(tmp);
@@ -236,9 +289,9 @@ static void save_run(const Path &path, double alpha, double beta, const Orders &
     std::filesystem::remove(tmp);
 }
 
-void save_result(const Path &path, double alpha, double beta, const Orders &orders,
+void save_result(const Path &path, const epie::Parameters &settings, const Orders &orders,
                  const epie::Field &object, const epie::Field &probe, const epie::FftwWisdom &wisdom) {
-    save_run(path, alpha, beta, orders, false, [&](H5File &file) {
+    save_run(path, settings, orders, false, [&](H5File &file) {
         write_field(file, "obj", object);
         write_field(file, "probe", probe);
         auto group = file.createGroup("fftw");
@@ -250,27 +303,58 @@ void save_result(const Path &path, double alpha, double beta, const Orders &orde
     });
 }
 
-void save_history(const Path &path, double alpha, double beta, const Orders &orders,
+void save_history(const Path &path, const epie::Parameters &settings, const Orders &orders,
                   std::span<const epie::SweepHistory> history) {
     require(history.size() == orders.size(), "Expected one history entry per sweep");
     std::vector<int> sweep;
     std::vector<double> loss, probe_norm, object_norm, probe_peak, object_peak;
-    for (auto row : history) {
-        require(row.sweep == sweep.size() + 1 && std::isfinite(row.loss) &&
+    std::vector<double> alpha, beta, gap, evaluations, counts, displacement;
+    std::vector<epie::search::Region> regions;
+    const size_t frames = orders.front().size();
+    for (const auto &row : history) {
+        require(row.sweep == sweep.size()+1 && std::isfinite(row.loss) &&
                 std::isfinite(row.probe_gradient_norm) && std::isfinite(row.object_gradient_norm),
                 "Invalid history entry");
+        require(row.alpha.size()==frames && row.beta.size()==frames,"Incomplete per-frame gains");
+        if(epie::exact_method()){
+            require(row.relative_gap.size()==frames && row.evaluations.size()==frames && row.displacement_sq.size()==frames && row.regions.size()==frames,"Missing search diagnostics");
+            for(size_t k=0;k<frames;++k) {
+                require(row.relative_gap[k]>=0 && row.relative_gap[k]<=epie::search::relative_tolerance &&
+                        row.evaluations[k]>=1 && row.evaluations[k]<=epie::search::evaluation_limit,"Invalid search diagnostics");
+                gap.push_back(row.relative_gap[k]);
+                evaluations.push_back(row.evaluations[k]);
+                require(std::isfinite(row.displacement_sq[k]) && row.displacement_sq[k]>=0,"Invalid displacement");
+                displacement.push_back(row.displacement_sq[k]);
+                const auto &cover=row.regions[k];
+                require(!cover.empty(),"Missing search regions");
+                counts.push_back(cover.size());
+                for(const auto &r:cover) {
+                    require(std::all_of(r.begin(),r.end(),[](double x){return std::isfinite(x);}) &&
+                            r[1]>=r[0] && r[3]>=r[2] &&
+                            std::hypot(r[1]-r[0],r[3]-r[2])<=epie::search::diameter_tolerance,
+                            "Invalid search rectangle");
+                    regions.push_back(r);
+                }
+            }
+        }
+        for (size_t k=0;k<frames;++k) {
+            const double a=row.alpha[k], b=row.beta[k];
+            require(a>=0 && std::isfinite(a) && b>=0 && std::isfinite(b) &&
+                    (epie::exact_method() || (a==settings.alpha && b==settings.beta)), "Invalid gain");
+            alpha.push_back(a);
+            beta.push_back(b);
+        }
         sweep.push_back(int(row.sweep));
         loss.push_back(row.loss);
         probe_norm.push_back(row.probe_gradient_norm);
         object_norm.push_back(row.object_gradient_norm);
-        require((std::isfinite(row.probe_max_abs) && row.probe_max_abs >= 0 &&
-                 std::isfinite(row.object_max_abs) && row.object_max_abs >= 0) ||
-                (std::isnan(row.probe_max_abs) && std::isnan(row.object_max_abs)),
+        require(std::isfinite(row.probe_max_abs) && row.probe_max_abs >= 0 &&
+                 std::isfinite(row.object_max_abs) && row.object_max_abs >= 0,
                 "Invalid history peak amplitudes");
         probe_peak.push_back(row.probe_max_abs);
         object_peak.push_back(row.object_max_abs);
     }
-    save_run(path, alpha, beta, orders, true, [&](H5File &file) {
+    save_run(path, settings, orders, true, [&](H5File &file) {
         auto group = file.createGroup("history");
         hsize_t n = history.size();
         DataSpace space(1, &n);
@@ -283,6 +367,25 @@ void save_history(const Path &path, double alpha, double beta, const Orders &ord
         write("object_gradient_norm", object_norm);
         write("probe_max_abs", probe_peak);
         write("object_max_abs", object_peak);
+        hsize_t shape[]{n,frames};
+        if(epie::exact_method()) {
+            auto per_frame=[&](const char *name, const std::vector<double> &v) {
+                group.createDataSet(name,PredType::NATIVE_DOUBLE,DataSpace(2,shape))
+                     .write(v.data(),PredType::NATIVE_DOUBLE);
+            };
+            per_frame("relative_gap",gap);
+            per_frame("evaluations",evaluations);
+            per_frame("region_counts",counts);
+            per_frame("relative_displacement_sq",displacement);
+            hsize_t dims[]{regions.size(),10};
+            group.createDataSet("regions",PredType::NATIVE_DOUBLE,DataSpace(2,dims))
+                 .write(regions.data(),PredType::NATIVE_DOUBLE);
+        }
+        for (auto key : {"alpha","beta"}) {
+            const auto &values = std::string_view(key)=="alpha" ? alpha : beta;
+            group.createDataSet(key,PredType::NATIVE_DOUBLE,DataSpace(2,shape))
+                 .write(values.data(),PredType::NATIVE_DOUBLE);
+        }
     });
 }
 } // namespace ptycho

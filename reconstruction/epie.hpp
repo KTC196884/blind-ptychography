@@ -58,6 +58,12 @@ struct SweepHistory {
     // Full-field peak amplitudes at the same iterate as the gradients.
     double probe_max_abs = std::numeric_limits<double>::quiet_NaN();
     double object_max_abs = std::numeric_limits<double>::quiet_NaN();
+    // alpha scales the probe direction, beta the object direction.
+    // Columns follow scan_orders[sweep], including for non-acquisition permutations.
+    std::vector<double> alpha, beta;
+    std::vector<double> relative_gap, evaluations, displacement_sq; // amplitude search only
+    // Per frame in scan order, one or more outer rectangles with coordinate maps.
+    std::vector<std::vector<std::array<double,10>>> regions;
 };
 
 // Non-owning views of the measured frames in acquisition order.
@@ -73,6 +79,9 @@ struct Parameters {
     int fft_threads;
 };
 
+// Each executable links exactly one update kernel.
+bool exact_method();
+
 // Caller preconditions (unchecked):
 // fft_threads, H and W must be positive, and H * W must fit in an int.
 // Each field stores height * width complex values with finite real and imaginary parts.
@@ -86,11 +95,11 @@ struct Parameters {
 // F * H * W per-frame entries. Amplitudes at valid pixels must be finite and >= 0.
 // Masked-out amplitudes are skipped.
 // beam_center_yx is an integer (y, x) with 0 <= y < H and 0 <= x < W.
-// Both step sizes must satisfy 0 < alpha < 2 and 0 < beta < 2.
-// If supplied, history is replaced with one entry per completed sweep, evaluated at its final O and P.
+// Fixed gains are in (0,2). Exact search ignores both fixed gains (stored internally as 0).
+// History is replaced with one entry per completed sweep, evaluated at its final O and P.
 // Update both fields in place. A saved FFTW plan takes precedence over fft_threads.
 // Return the wisdom needed to resume this trajectory from a checkpoint.
 FftwWisdom reconstruct(Field &obj, Field &probe, const Frames &frames,
                        std::span<const std::vector<int>> scan_orders, Parameters params,
-                       std::vector<SweepHistory> *history = nullptr, const FftwWisdom *saved = nullptr);
+                       std::vector<SweepHistory> &history, const FftwWisdom *saved = nullptr);
 } // namespace epie

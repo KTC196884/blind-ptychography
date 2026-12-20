@@ -98,7 +98,7 @@ def pupil_from_mat(path):
 
 
 
-def make_probe(path, wavelength_m, dx_recon_m, n=448, *,
+def make_probe(path, wavelength_m, dx_recon_m, n=768, *,
                reference_wavelength_m=.13e-9, design_focal_m=.043,
                design_defocus_m=.000586):
     """Return a unit-power probe on a scalar or rectangular target grid."""

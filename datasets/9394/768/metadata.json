@@ -96,25 +96,11 @@
       "phase_interval_rad": "[-pi, pi)",
       "derivation": "generated directly on this 768-window object grid",
       "detector_window": "768"
-    },
-    "ones_phase_rms0p3_sigma8_seed0": {
-      "object_initialization": "unit_amplitude_smooth_random_phase",
-      "object_seed": 0,
-      "generator": "NumPy PCG64 standard_normal",
-      "gaussian_sigma_px": 8,
-      "gaussian_mode": "reflect",
-      "gaussian_truncate": 4,
-      "phase_rms_rad": 0.3,
-      "calibration_roi": "central 256 x 256 pixels",
-      "detrend": "subtract affine least-squares phase fitted on calibration ROI",
-      "derivation": "generated directly on this 768-window object grid",
-      "detector_window": "768"
     }
   },
   "probe_key": "P0",
   "object_keys": [
     "O0_ones",
-    "O0_ones_phase_rms0p3_sigma8_seed0",
     "O0_ones_phase_uniform_pi_seed0",
     "O0_uniform_seed0",
     "O0_uniform_seed1",
@@ -127,7 +113,7 @@
     "derivation": "full initial probe restricted to the detector window in Fourier space"
   },
   "objects_file": "objects.h5",
-  "objects_sha256": "f2a821cd52b32adf0fd955c6b1cbdac8b9f4687e5a7604378f56453b6d07455d",
+  "objects_sha256": "3697fc18fa80159a7ce546d3e1acc85fad6a4e0e8cad033b1f2fe530afbc4afe",
   "probes_file": "probes.h5",
   "probes_sha256": "9fce20128dc03d07b843742e61dd2d9673723f8175c0808c3b175404a6fb0516",
   "probe_initializations": {

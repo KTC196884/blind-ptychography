@@ -2,12 +2,14 @@
 #include <H5Cpp.h>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <cerrno>
 #include <charconv>
 #include <fstream>
 #include <regex>
 #include <set>
+#include <sstream>
 
 namespace experiment {
 namespace fs = std::filesystem;
@@ -73,13 +75,12 @@ namespace {
 Json codes_for(const Path &root) {
     auto file = root / "parameters.json";
     if (fs::exists(file)) return read_json(file);
-    Json objects = {{"O1","ones"},{"O2","ones_phase_uniform_pi_seed0"},{"O3","ones_phase_rms0p3_sigma8_seed0"}};
+    Json objects = {{"O1","ones"}};
     for (int i = 0; i < 3; ++i) {
-        objects["O" + std::to_string(i+4)] = "uniform_seed" + std::to_string(i);
-        objects["O" + std::to_string(i+7)] = "uniform_0p5_1_seed" + std::to_string(i);
+        objects["O" + std::to_string(i+2)] = "uniform_seed" + std::to_string(i);
     }
     return {{"object",objects}, {"probe",{{"P0","P0"},{"P1","P0_D80_d36_z600_w50"}}},
-            {"stepsize",{{"stepsize0",{0.5,0.5}},{"stepsize1",{1.,1.}}}},
+            {"stepsize",{{"stepsize0",{0.5,0.5}},{"stepsize1",{1.,1.}},{"stepsize2",{2.,2.}}}},
             {"scan",{{"scan0","acquisition"},{"scan1","random0"},{"scan2","random1"},{"scan3","random2"}}}};
 }
 
@@ -93,7 +94,8 @@ int suffix(const std::string &s, const std::string &prefix) {
     return n;
 }
 
-std::string code(Json &table, const std::string &prefix, const Json &value, bool add) {
+std::string code(Json &codes, const std::string &category, const std::string &prefix, const Json &value, bool add) {
+    auto &table = codes.at(category);
     std::string found;
     int largest = -1;
     for (const auto &[k,v] : table.items()) {
@@ -105,7 +107,9 @@ std::string code(Json &table, const std::string &prefix, const Json &value, bool
     }
     if (!found.empty()) return found;
     if (!add) throw std::runtime_error("Missing parameter code for " + value.dump());
-    auto key = prefix + std::to_string(largest + 1);
+    const auto floors = codes.value("allocation_floor", Json::object());
+    const int next = std::max(largest + 1, floors.value(category, 0));
+    auto key = prefix + std::to_string(next);
     table[key] = value;
     return key;
 }
@@ -114,13 +118,64 @@ Path run_path(const Config &c, Json &codes, bool add) {
     static const std::regex valid("[A-Za-z0-9][A-Za-z0-9_.-]*");
     for (const auto *v : {&c.dataset,&c.window,&c.object,&c.probe,&c.order,&c.series})
         if (!std::regex_match(*v,valid)) throw std::runtime_error("Invalid configuration component: " + *v);
-    return Path(c.dataset + "_" + c.window) / code(codes.at("object"),"O",c.object,add)
-        / code(codes.at("probe"),"P",c.probe,add) / code(codes.at("stepsize"),"stepsize",{c.alpha,c.beta},add)
-        / code(codes.at("scan"),"scan",c.order,add) / c.series;
+    return Path(c.dataset + "_" + c.window) / code(codes,"object","O",c.object,add)
+        / code(codes,"probe","P",c.probe,add) / code(codes,"stepsize","stepsize",{c.alpha,c.beta},add)
+        / code(codes,"scan","scan",c.order,add) / c.series;
+}
+
+// iCloud exposes names, logical sizes and modification times before downloading file contents.
+// Only reuse a published index for evicted files which predate that index. Local sources
+// (including edited and newly allocated descriptors) are always validated directly.
+bool indexed_placeholder(const Path &file, const Path &index) {
+#ifdef SF_DATALESS
+    struct stat source{}, snapshot{};
+    return ::stat(file.c_str(), &source) == 0 && source.st_size > 0 &&
+           (source.st_flags & SF_DATALESS) && ::stat(index.c_str(), &snapshot) == 0 &&
+           snapshot.st_size > 0 && fs::last_write_time(file) < fs::last_write_time(index);
+#else
+    (void)file;
+    (void)index;
+    return false;
+#endif
+}
+
+std::map<Path,Record> indexed_records(const Path &root, Json &codes) {
+    std::ifstream table(root / "runs.csv");
+    std::string line;
+    std::getline(table, line);
+    if (line.ends_with('\r')) line.pop_back();
+    if (line != "run_id,series,dataset,window,object,probe,alpha,beta,order,field_checkpoints,run_path")
+        throw std::runtime_error("Unexpected runs.csv columns");
+    std::map<Path,Record> records;
+    std::set<int> ids;
+    while (std::getline(table, line)) {
+        if (line.ends_with('\r')) line.pop_back();
+        std::array<std::string,11> values;
+        std::istringstream row(line);
+        for (auto &v : values)
+            if (!std::getline(row, v, ',')) throw std::runtime_error("Invalid runs.csv row");
+        if (row.peek()!=std::char_traits<char>::eof()) throw std::runtime_error("Extra runs.csv columns");
+        auto gain = [](const std::string &s) {
+            size_t used = 0;
+            double x = std::stod(s, &used);
+            if (used != s.size() || !std::isfinite(x)) throw std::runtime_error("Invalid indexed gain");
+            return x;
+        };
+        Config c{values[2],values[3],values[4],values[5],gain(values[6]),gain(values[7]),values[8],values[1]};
+        const auto id = suffix(values[0], "R");
+        const auto rel = run_path(c, codes, false);
+        if (id == 0 || rel.generic_string() != values[10] || !ids.insert(id).second ||
+            !records.emplace(root / rel, Record{id, root / rel, c}).second)
+            throw std::runtime_error("Conflicting indexed run: " + values[0]);
+    }
+    if (table.bad()) throw std::runtime_error("Could not read runs.csv");
+    return records;
 }
 
 std::map<int,Record> entries(const Path &root, Json &codes) {
     std::map<int,Record> result;
+    std::optional<std::map<Path,Record>> snapshot;
+    const auto index = root / "runs.csv";
     for (fs::recursive_directory_iterator it(root), end; it != end; ++it) {
         const Path file = it->path();
         if (it->is_directory() && (file.filename().string().starts_with(".") || it.depth() >= 6)) {
@@ -128,8 +183,20 @@ std::map<int,Record> entries(const Path &root, Json &codes) {
             continue;
         }
         if (file.filename() != "run.json" || !it->is_regular_file()) continue;
+        const auto directory = file.parent_path();
+        if (indexed_placeholder(file, index)) {
+            if (!snapshot) {
+                try { snapshot = indexed_records(root,codes); }
+                catch (const std::exception &) { snapshot.emplace(); } // authoritative descriptor fallback
+            }
+            if (auto r = snapshot->find(directory); r != snapshot->end()) {
+                if (!result.emplace(r->second.id,r->second).second)
+                    throw std::runtime_error("Conflicting run: " + file.string());
+                continue;
+            }
+        }
         const auto doc = read_json(file);
-        Record rec{suffix(doc.at("run_id").get<std::string>(),"R"),file.parent_path(),doc.at("configuration").get<Config>()};
+        Record rec{suffix(doc.at("run_id").get<std::string>(),"R"),directory,doc.at("configuration").get<Config>()};
         if (rec.id == 0 || root / run_path(rec.config,codes,false) != rec.directory ||
             !result.emplace(rec.id,rec).second) throw std::runtime_error("Conflicting run: " + file.string());
     }
@@ -166,8 +233,9 @@ std::vector<Record> allocate(const Path &root, const Path &project, const std::v
             if (before != codes || !fs::exists(root/"parameters.json")) write_json(root/"parameters.json",codes);
             Record rec{++number,dir,c};
             const std::string revision = PTYCHO_GIT_REVISION;
-            Json doc = {{"run_id","R"+std::to_string(number)},{"configuration",c},{"method","ePIE"},
+            Json doc = {{"run_id","R"+std::to_string(number)},{"configuration",c},{"method",epie::exact_method() ? "ePIE-exact-amplitude" : "ePIE"},
                         {"git_revision",revision.empty() ? Json(nullptr) : Json(revision)},{"inputs",input_manifest(c,project)}};
+            if (epie::exact_method()) doc["gain_semantics"] = "nonnegative adaptive search with minimum relative displacement, history/alpha scales probe and history/beta scales object, see history/regions";
             fs::create_directories(dir.parent_path());
             Staging stage(dir.parent_path());
             auto ready = stage.dir/"run";
@@ -179,6 +247,36 @@ std::vector<Record> allocate(const Path &root, const Path &project, const std::v
         selected.push_back(known.at(dir));
     }
     return selected;
+}
+
+namespace {
+std::optional<Json> indexed_metrics(const Path &index_file, const std::string &run_id,
+                                    const std::string &relative, const std::set<std::string> &fields) {
+    H5::H5File index(index_file.string(), H5F_ACC_RDONLY);
+    if (!index.nameExists(run_id)) return std::nullopt;
+    auto group = index.openGroup(run_id);
+    if (group.getNumObjs() != fields.size()) return std::nullopt;
+    Json metrics = Json::object();
+    for (const auto &name : fields) {
+        auto sweep = Path(name).stem().string();
+        if (!group.nameExists(sweep)) return std::nullopt;
+        auto item_group = group.openGroup(sweep);
+        if (!item_group.nameExists("relative_amplitude_error")) return std::nullopt;
+        auto item = item_group.openDataSet("relative_amplitude_error");
+        if (item.getSpace().getSimpleExtentType() != H5S_SCALAR || !item.attrExists("checkpoint")) return std::nullopt;
+        auto attr = item.openAttribute("checkpoint");
+        if (attr.getSpace().getSimpleExtentType()!=H5S_SCALAR || attr.getTypeClass()!=H5T_STRING)
+            return std::nullopt;
+        std::string checkpoint;
+        attr.read(attr.getStrType(),checkpoint);
+        if (checkpoint != relative+"/"+name) return std::nullopt;
+        double value;
+        item.read(&value,H5::PredType::NATIVE_DOUBLE);
+        if (!std::isfinite(value) || value<0) return std::nullopt;
+        metrics[name] = value;
+    }
+    return metrics;
+}
 }
 
 void collect(const Path &root) {
@@ -203,12 +301,29 @@ void collect(const Path &root) {
             // A worker publishes its field before its metric. Snapshot metrics first so that
             // concurrent checkpoint completion cannot introduce a reference missing from fields.
             const auto file = run.directory/"metrics.json";
-            auto metrics = fs::exists(file) ? read_json(file) : Json::object();
-            if (!metrics.is_object()) throw std::runtime_error("Invalid metrics: " + file.string());
+            const auto older_index = root/"metrics.h5";
+            const bool evicted = indexed_placeholder(file,older_index);
+            auto metrics = !evicted && fs::exists(file) ? read_json(file) : Json::object();
             std::set<std::string> fields;
             for (const auto &f : fs::directory_iterator(run.directory))
                 if (f.is_regular_file() && std::regex_match(f.path().filename().string(),checkpoint))
                     fields.insert(f.path().filename().string());
+            for (const auto &name : fields)
+                if (!fs::is_regular_file(run.directory/("history_"+name)))
+                    throw std::runtime_error("Field without history: "+(run.directory/name).string());
+            if (evicted) {
+                std::optional<Json> stored;
+                try { stored = indexed_metrics(older_index,rid,relative,fields); }
+                catch (const H5::Exception &) {} // a missing or damaged index can be regenerated from JSON
+                metrics = stored ? *stored : read_json(file);
+                // A worker can publish a new field before its metric. If we had to
+                // hydrate a changing JSON, refresh the field snapshot before checking it.
+                if (!stored)
+                    for (const auto &f : fs::directory_iterator(run.directory))
+                        if (f.is_regular_file() && std::regex_match(f.path().filename().string(),checkpoint))
+                            fields.insert(f.path().filename().string());
+            }
+            if (!metrics.is_object()) throw std::runtime_error("Invalid metrics: " + file.string());
             table << rid << ',' << c.series << ',' << c.dataset << ',' << c.window << ',' << c.object << ',' << c.probe
                   << ',' << Json(c.alpha).dump() << ',' << Json(c.beta).dump() << ',' << c.order << ',';
             for (auto it=fields.begin(); it!=fields.end(); ++it) table << (it==fields.begin() ? "" : " ") << *it;

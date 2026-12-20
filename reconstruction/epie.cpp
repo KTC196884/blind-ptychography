@@ -1,247 +1,248 @@
-#include "epie.hpp"
-#include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <fftw3.h>
-#include <memory>
-#include <optional>
-#include <stdexcept>
-#include <type_traits>
-#include <utility>
+#include "epie_internal.hpp"
+#include <omp.h>
 
 namespace epie {
+bool exact_method() { return false; }
+
 namespace {
-struct BilinearPatch {
-    int top, left;
-    std::array<double, 4> weights;
+using detail::BilinearPatch;
+using detail::Peaks;
+using detail::Workspace;
 
-    explicit BilinearPatch(Position pos) : top(int(pos.y)), left(int(pos.x)) {
-        const double fy = pos.y - top, fx = pos.x - left;
-        weights = {(1 - fy) * (1 - fx), (1 - fy) * fx, fy * (1 - fx), fy * fx};
-    }
-
-    Complex sample(const Field &object, int y, int x) const {
-        const int row = top + y, col = left + x;
-        Complex v = 0;
-        if (weights[0])
-            v += weights[0] * object(row, col);
-        if (weights[1])
-            v += weights[1] * object(row, col + 1);
-        if (weights[2])
-            v += weights[2] * object(row + 1, col);
-        if (weights[3])
-            v += weights[3] * object(row + 1, col + 1);
-        return v;
-    }
-    void scatter(Field &object, int y, int x, Complex correction) {
-        const int row = top + y, col = left + x;
-        if (weights[0])
-            object(row, col) += weights[0] * correction;
-        if (weights[1])
-            object(row, col + 1) += weights[1] * correction;
-        if (weights[2])
-            object(row + 1, col) += weights[2] * correction;
-        if (weights[3])
-            object(row + 1, col + 1) += weights[3] * correction;
-    }
-};
-
-struct Workspace {
-    const int h, w, n;
-    const double scale;
-    Field patch;
-    std::unique_ptr<Complex[], decltype(&fftw_free)> buffer;
-    std::vector<int> shifted, detector_indices;
-    using Plan = std::unique_ptr<fftw_plan_s, decltype(&fftw_destroy_plan)>;
-    Plan forward{nullptr, fftw_destroy_plan}, inverse{nullptr, fftw_destroy_plan};
-    FftwWisdom wisdom;
-
-    Workspace(int height, int width, int fft_threads,
-              std::array<int, 2> beam_center_yx, const FftwWisdom *saved)
-        : h(height), w(width), n(h * w), scale(1 / std::sqrt(double(n))),
-          patch{h, w, std::vector<Complex>(n)},
-          buffer(static_cast<Complex *>(fftw_malloc(sizeof(Complex) * n)), fftw_free) {
-        // Keep the FFTW SIMD alignment class stable across processes.
-        static_assert(std::is_trivially_destructible_v<Complex>);
-        if (!buffer) throw std::bad_alloc();
-        std::uninitialized_value_construct_n(buffer.get(), n);
-        detector_indices.resize(n);
-        shifted.resize(n);
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                int k = y * w + x;
-                // Map a centered pixel to FFTW storage in either transform direction.
-                shifted[k] = ((y + h - h / 2) % h) * w + (x + w - w / 2) % w;
-            }
-        auto [cy, cx] = beam_center_yx;
-        // Detector (y, x) samples the unshifted FFT at (y - cy, x - cx) modulo (h, w).
-        for (int y = 0; y < h; ++y) {
-            int row = y - cy;
-            int offset = (row < 0 ? row + h : row) * w;
-            for (int x = 0; x < w; ++x) {
-                int col = x - cx;
-                detector_indices[y * w + x] = offset + (col < 0 ? col + w : col);
-            }
-        }
-        if (!fftw_init_threads())
-            throw std::runtime_error("Failed to initialize FFTW threads");
-        fftw_plan_with_nthreads(fft_threads);
-        unsigned flags = FFTW_MEASURE;
-        if (saved) {
-            if (saved->version != fftw_version || saved->threads != fft_threads)
-                throw std::invalid_argument("Checkpoint FFTW version or thread count differs");
-            // Only the checkpoint's wisdom may satisfy this request, even in a reused process.
-            fftw_forget_wisdom();
-            if (!fftw_import_wisdom_from_string(saved->text.c_str()))
-                throw std::runtime_error("Cannot import checkpoint FFTW wisdom");
-            flags |= FFTW_WISDOM_ONLY;
-        }
-        auto ptr = reinterpret_cast<fftw_complex *>(buffer.get());
-        forward.reset(fftw_plan_dft_2d(h, w, ptr, ptr, FFTW_FORWARD, flags));
-        inverse.reset(fftw_plan_dft_2d(h, w, ptr, ptr, FFTW_BACKWARD, flags));
-        if (!forward || !inverse)
-            throw std::runtime_error("Cannot create both FFTW plans with the requested planning flags");
-        // Capture now: the process-global wisdom can change when other workspaces plan later.
-        std::unique_ptr<char, decltype(&std::free)> text(fftw_export_wisdom_to_string(), std::free);
-        if (!text) throw std::runtime_error("Cannot export FFTW wisdom");
-        wisdom = {text.get(), fft_threads, fftw_version};
-    }
-};
-
-struct HistoryWorkspace {
-    Field object_gradient, probe_gradient;
-};
-
-Field buffer_like(const Field &field) {
-    return {field.height, field.width, std::vector<Complex>(field.values.size())};
+inline Complex product(Complex x, Complex y) {
+    // Match the separate products in Apple Clang's complex<double> multiply.
+    // Keeping these explicit also lets the compiler vectorize adjacent pixels.
+#ifdef __clang__
+#pragma clang fp contract(off)
+#endif
+    return {x.real() * y.real() - x.imag() * y.imag(), x.real() * y.imag() + x.imag() * y.real()};
 }
 
-double frobenius_norm(const Field &field) {
+// Split the cyclic shift at the wrap point. Both spans are contiguous even for
+// odd sizes, off-centre beams, and a shift of zero.
+template <class Visit> inline void spans(Complex *row, int width, int cut, Visit visit) {
+    if (cut)
+        visit(0, cut, row + (width - cut));
+    visit(cut, width - cut, row);
+}
+
+// Select the nonzero interpolation axes once per patch. On an integer
+// boundary the unused neighbouring row or column may be outside the object.
+template <bool X, bool Y, bool Update>
+Peaks form_exit_wave(Workspace &ws, const Field &obj, const Field &probe, const BilinearPatch &s,
+                     int threads) {
+    const int w = ws.w;
+    const auto *origin = &obj(s.top, s.left);
+    const double a = s.weights[0], b = s.weights[1], c = s.weights[2], d = s.weights[3];
+    double p2 = 0, q2 = 0;
+#pragma omp parallel for schedule(static) num_threads(threads) if (threads > 1) reduction(max : p2, q2)
+    for (int y = 0; y < ws.h; ++y) {
+        const Complex *src = origin + size_t(y) * obj.width;
+        const Complex *p = &probe(y, 0);
+        Complex *q = &ws.patch(y, 0);
+        Complex *row = ws.buffer.get() + ws.shifted[y * w + w / 2];
+        spans(row, w, w / 2, [&](int start, int len, Complex *out) {
+            for (int i = 0; i < len; ++i) {
+                const int x = start + i;
+                Complex v = a * src[x];
+                if constexpr (X)
+                    v += b * src[x + 1];
+                if constexpr (Y)
+                    v += c * src[obj.width + size_t(x)];
+                if constexpr (X && Y)
+                    v += d * src[obj.width + size_t(x) + 1];
+                q[x] = v;
+                out[i] = product(v, p[x]);
+                if constexpr (Update) {
+                    p2 = std::max(p2, std::norm(p[x]));
+                    q2 = std::max(q2, std::norm(v));
+                }
+            }
+        });
+    }
+    return {p2, q2};
+}
+
+template <bool Update>
+Peaks prepare(Workspace &ws, const Field &obj, const Field &probe, const BilinearPatch &s,
+              int threads) {
+    const bool x = s.weights[1] != 0 || s.weights[3] != 0;
+    const bool y = s.weights[2] != 0 || s.weights[3] != 0;
+    if (y)
+        return x ? form_exit_wave<true, true, Update>(ws, obj, probe, s, threads)
+                 : form_exit_wave<false, true, Update>(ws, obj, probe, s, threads);
+    return x ? form_exit_wave<true, false, Update>(ws, obj, probe, s, threads)
+             : form_exit_wave<false, false, Update>(ws, obj, probe, s, threads);
+}
+
+template <bool Update>
+double project_detector(Workspace &ws, const Frames &frames, size_t f, int threads,
+                        double *residuals) {
+    const int w = ws.w, cx = frames.beam_center_yx[1];
+    const auto *target = frames.amplitudes.data() + f * ws.n;
+    const auto *mask = frames.mask.data() + (frames.mask.size() == size_t(ws.n) ? 0 : f * ws.n);
+    const double scale = ws.scale;
+#pragma omp parallel for schedule(static) num_threads(threads) if (threads > 1)
+    for (int y = 0; y < ws.h; ++y) {
+        Complex *row = ws.buffer.get() + ws.detector_indices[y * w + cx];
+        spans(row, w, cx, [&](int start, int len, Complex *buf) {
+            for (int i = 0; i < len; ++i) {
+                const int k = y * w + start + i;
+                if (!mask[k]) {
+                    buf[i] = 0;
+                    if constexpr (!Update)
+                        residuals[k] = 0;
+                    continue;
+                }
+                const Complex field = buf[i] * scale;
+                const double mag = std::abs(field);
+                const Complex phase = mag > 0 ? field / mag : Complex(1);
+                if constexpr (Update) {
+                    buf[i] = target[k] * phase - field;
+                } else {
+                    const double residual = mag - target[k];
+                    residuals[k] = residual;
+                    buf[i] = residual * phase;
+                }
+            }
+        });
+    }
+    // Square during the serial sum to preserve the original rounding order.
     double sum = 0;
-    for (Complex z : field.values)
-        sum += std::norm(z);
-    return std::sqrt(sum);
+    if constexpr (!Update)
+        for (int k = 0; k < ws.n; ++k)
+            sum += residuals[k] * residuals[k];
+    return sum;
 }
 
-double max_abs(const Field &field) {
-    double peak = 0;
-    for (Complex z : field.values)
-        peak = std::max(peak, std::abs(z));
-    return peak;
-}
-
-// Differentiate the full masked amplitude loss with O and P fixed after a sweep.
-// The gradient norms exclude ePIE step sizes and peak normalization.
-SweepHistory evaluate_history(size_t sweep, Workspace &ws, HistoryWorkspace &gradients,
-                              const Field &obj, const Field &probe, const Frames &frames) {
-    auto &[object_gradient, probe_gradient] = gradients;
-    std::fill(object_gradient.values.begin(), object_gradient.values.end(), Complex{});
-    std::fill(probe_gradient.values.begin(), probe_gradient.values.end(), Complex{});
-    double squared_residual = 0;
-    for (size_t f = 0; f < frames.positions.size(); ++f) {
-        BilinearPatch sampler(frames.positions[f]);
-        for (int y = 0; y < ws.h; ++y)
-            for (int x = 0; x < ws.w; ++x) {
-                const int k = y * ws.w + x;
-                ws.patch(y, x) = sampler.sample(obj, y, x);
-                ws.buffer[ws.shifted[k]] = ws.patch(y, x) * probe(y, x);
-            }
-        fftw_execute(ws.forward.get());
-        const size_t offset = f * ws.n;
-        const auto valid = frames.mask.size() == size_t(ws.n) ? frames.mask : frames.mask.subspan(offset, ws.n);
-        double frame_sum = 0;
-        for (int k = 0; k < ws.n; ++k) {
-            auto &b = ws.buffer[ws.detector_indices[k]];
-            if (!valid[k]) {
-                b = 0;
-                continue;
-            }
-            const Complex field = b * ws.scale;
-            const double mag = std::abs(field);
-            const double residual = mag - frames.amplitudes[offset + k];
-            frame_sum += residual * residual;
-            // Match the update's choice of phase zero at zero predicted amplitude.
-            b = residual * (mag > 0 ? field / mag : Complex(1));
+// Horizontal gather. A pixel receives the previous correction first, just as
+// in BilinearPatch::scatter. A zero right weight never touches the extra column.
+inline void add_row(Complex *__restrict dst, const Complex *__restrict src, int w, double left,
+                    double right) {
+    if (right) {
+        dst[0] += left * src[0];
+        for (int x = 1; x < w; ++x) {
+            dst[x] += right * src[x - 1];
+            dst[x] += left * src[x];
         }
-        squared_residual += frame_sum;
-        fftw_execute(ws.inverse.get());
-        for (int y = 0; y < ws.h; ++y)
-            for (int x = 0; x < ws.w; ++x) {
-                const Complex g = ws.buffer[ws.shifted[y * ws.w + x]] * ws.scale;
-                sampler.scatter(object_gradient, y, x, std::conj(probe(y, x)) * g);
-                probe_gradient(y, x) += std::conj(ws.patch(y, x)) * g;
-            }
+        dst[w] += right * src[w - 1];
+    } else {
+        for (int x = 0; x < w; ++x)
+            dst[x] += left * src[x];
     }
-    return {sweep, 0.5 * squared_residual, frobenius_norm(probe_gradient),
-            frobenius_norm(object_gradient), max_abs(probe), max_abs(obj)};
 }
 
-void update_frame(Field &obj, Field &probe, Workspace &ws, const Frames &frames,
-                  int f, double alpha, double beta) {
-    const int h = ws.h, w = ws.w, n = ws.n;
-    BilinearPatch sampler(frames.positions[f]);
-    double probe_peak_sq = 0, patch_peak_sq = 0;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            int k = y * w + x;
-            Complex v = sampler.sample(obj, y, x);
-            ws.patch(y, x) = v;
-            ws.buffer[ws.shifted[k]] = v * probe(y, x);
-            probe_peak_sq = std::max(probe_peak_sq, std::norm(probe(y, x)));
-            patch_peak_sq = std::max(patch_peak_sq, std::norm(v));
+template <bool Update>
+void backproject(const Workspace &ws, const BilinearPatch &s, const Field &probe, Field &dest_o,
+                 Field &dest_p, double eta_o, double eta_p, int threads, Complex *scratch) {
+    const double a = s.weights[0], b = s.weights[1], c = s.weights[2], d = s.weights[3];
+    const int w = ws.w, h = ws.h;
+    const auto first = [=](int t) { return int(size_t(h) * t / threads); };
+    // Adjacent stripes share at most one output row. Defer the top contribution
+    // of each stripe so every write is exclusive and the vertical order is fixed.
+#pragma omp parallel for schedule(static) num_threads(threads) if (threads > 1)
+    for (int t = 0; t < threads; ++t) {
+        const int begin = first(t), end = first(t + 1);
+        for (int y = begin; y < end; ++y) {
+            const bool defer = t && y == begin && (c || d);
+            Complex *corr = scratch + (size_t(2) * t + defer) * w;
+            const Complex *p = &probe(y, 0), *q = &ws.patch(y, 0);
+            Complex *dp = &dest_p(y, 0);
+            auto *row = ws.buffer.get() + ws.shifted[y * w + w / 2];
+            spans(row, w, w / 2, [&](int start, int len, const Complex *buf) {
+                for (int i = 0; i < len; ++i) {
+                    const int x = start + i;
+                    const Complex g = buf[i] * ws.scale;
+                    if constexpr (Update) {
+                        corr[x] = product(eta_o * std::conj(p[x]), g);
+                        dp[x] += product(eta_p * std::conj(q[x]), g);
+                    } else {
+                        corr[x] = product(std::conj(p[x]), g);
+                        dp[x] += product(std::conj(q[x]), g);
+                    }
+                }
+            });
+            Complex *dst = &dest_o(s.top + y, s.left);
+            if (!defer)
+                add_row(dst, corr, w, a, b);
+            if (c || d)
+                add_row(dst + dest_o.width, corr, w, c, d);
         }
-    fftw_execute(ws.forward.get());
-    const auto *frame_amplitudes = frames.amplitudes.data() + size_t(f) * n;
-    const auto *valid = frames.mask.data() + (frames.mask.size() == size_t(n) ? 0 : size_t(f) * n);
-    for (int k = 0; k < n; ++k) {
-        auto &b = ws.buffer[ws.detector_indices[k]];
-        if (!valid[k]) {
-            b = 0;
-            continue;
-        }
-        double target = frame_amplitudes[k];
-        Complex field = b * ws.scale;
-        double mag = std::abs(field);
-        b = target * (mag > 0 ? field / mag : Complex(1)) - field;
     }
-    // ws.patch and probe(y, x) still hold the pre-update fields at this scan position.
-    fftw_execute(ws.inverse.get());
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            int k = y * w + x;
-            Complex delta = ws.buffer[ws.shifted[k]] * ws.scale;
-            Complex correction =
-                probe_peak_sq > 0 ? (alpha / probe_peak_sq) * std::conj(probe(y, x)) * delta : Complex(0);
-            sampler.scatter(obj, y, x, correction);
-            if (patch_peak_sq > 0)
-                probe(y, x) += (beta / patch_peak_sq) * std::conj(ws.patch(y, x)) * delta;
-        }
-}
-
-void epie_sweep(Field &obj, Field &probe, Workspace &ws, const Frames &frames,
-                std::span<const int> order, Parameters params) {
-    for (int f : order)
-        update_frame(obj, probe, ws, frames, f, params.alpha, params.beta);
+    if (c || d)
+        for (int t = 1; t < threads; ++t)
+            add_row(&dest_o(s.top + first(t), s.left), scratch + (size_t(2) * t + 1) * w, w, a, b);
 }
 } // namespace
 
 FftwWisdom reconstruct(Field &obj, Field &probe, const Frames &frames,
-                       std::span<const std::vector<int>> scan_orders, Parameters params,
-                       std::vector<SweepHistory> *history, const FftwWisdom *saved) {
+                       std::span<const std::vector<int>> orders, Parameters params,
+                       std::vector<SweepHistory> &history, const FftwWisdom *saved) {
     Workspace ws(probe.height, probe.width, saved ? saved->threads : params.fft_threads,
                  frames.beam_center_yx, saved);
-    std::optional<HistoryWorkspace> gradients;
-    if (history) {
-        history->clear();
-        history->reserve(scan_orders.size());
-        if (!scan_orders.empty())
-            gradients.emplace(HistoryWorkspace{buffer_like(obj), buffer_like(probe)});
-    }
-
-    for (const auto &order : scan_orders) {
-        epie_sweep(obj, probe, ws, frames, order, params);
-        if (history)
-            history->push_back(evaluate_history(history->size() + 1, ws, *gradients, obj, probe, frames));
+    // Limit tiny grids to useful work per stripe. FFTW uses its own plan.
+    const int limit =
+        std::getenv("OMP_NUM_THREADS") ? omp_get_max_threads() : std::min(4, omp_get_max_threads());
+    const int threads = std::min({limit, ws.h, 1 + (ws.n - 1) / 16384});
+    std::vector<Complex> scratch(size_t(2) * threads * ws.w);
+    // With enough CPU threads, overlap two independent history frames. FFTW
+    // planning stays serial. Each lane uses a private buffer with the exact
+    // same wisdom, while the final gradient accumulation remains ordered.
+    const int lanes = threads >= 4 && frames.positions.size() >= 2 ? 2 : 1;
+    const int history_threads = lanes == 2 ? 1 : threads;
+    std::unique_ptr<Workspace> other;
+    if (lanes == 2)
+        other = std::make_unique<Workspace>(ws.h, ws.w, ws.wisdom.threads, frames.beam_center_yx,
+                                            &ws.wisdom);
+    std::vector<double> residuals(size_t(lanes) * ws.n);
+    Field go = detail::buffer_like(obj), gp = detail::buffer_like(probe);
+    history.clear();
+    history.reserve(orders.size());
+    for (const auto &order : orders) {
+        // Only pixels within a frame are independent. Use the original p[x]
+        // and cached patch for both corrections before changing that pixel.
+        for (int f : order) {
+            const BilinearPatch s(frames.positions[f]);
+            const auto [p2, q2] = prepare<true>(ws, obj, probe, s, threads);
+            fftw_execute(ws.forward.get());
+            project_detector<true>(ws, frames, f, threads, nullptr);
+            fftw_execute(ws.inverse.get());
+            backproject<true>(ws, s, probe, obj, probe, p2 > 0 ? params.beta / p2 : 0,
+                              q2 > 0 ? params.alpha / q2 : 0, threads, scratch.data());
+        }
+        // Freeze the completed iterate and accumulate the full objective and
+        // both gradients in measurement order regardless of the update order.
+        std::fill(go.values.begin(), go.values.end(), Complex{});
+        std::fill(gp.values.begin(), gp.values.end(), Complex{});
+        double loss = 0;
+#pragma omp parallel for ordered schedule(static, 1) num_threads(lanes) if (lanes > 1)
+        for (size_t f = 0; f < frames.positions.size(); ++f) {
+            const int lane = omp_get_thread_num();
+            Workspace &part = lane == 0 ? ws : *other;
+            const BilinearPatch s(frames.positions[f]);
+            prepare<false>(part, obj, probe, s, history_threads);
+            fftw_execute(part.forward.get());
+            const double sum = project_detector<false>(part, frames, f, history_threads,
+                                                       residuals.data() + size_t(lane) * ws.n);
+            fftw_execute(part.inverse.get());
+#pragma omp ordered
+            {
+                loss += sum;
+                backproject<false>(part, s, probe, go, gp, 1, 1, history_threads, scratch.data());
+            }
+        }
+        SweepHistory row{};
+        row.sweep = history.size() + 1;
+        row.loss = 0.5 * loss;
+        row.probe_gradient_norm = std::sqrt(detail::norm_sq(gp));
+        row.object_gradient_norm = std::sqrt(detail::norm_sq(go));
+        row.probe_max_abs = detail::max_abs(probe);
+        row.object_max_abs = detail::max_abs(obj);
+        row.alpha.assign(order.size(), params.alpha);
+        row.beta.assign(order.size(), params.beta);
+        history.push_back(std::move(row));
+        std::fprintf(stderr, "Completed sweep %zu/%zu, loss %.10g\n", history.size(), orders.size(),
+                     history.back().loss);
     }
     return std::move(ws.wisdom);
 }

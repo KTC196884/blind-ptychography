@@ -3,6 +3,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <cerrno>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <numeric>
@@ -27,7 +28,7 @@ Path previous_field(const Path &dir, int target) {
     return parent;
 }
 
-void trajectory(const Path &project, const Record &run, const Batch &batch) {
+void trajectory(const Path &project, const Record &run, const Batch &batch, const ptycho::Measurements &m) {
     Lock lock(run.directory);
     const auto metrics_file = run.directory / "metrics.json";
     auto errors = fs::exists(metrics_file) ? read_json(metrics_file) : Json::object();
@@ -36,7 +37,7 @@ void trajectory(const Path &project, const Record &run, const Batch &batch) {
         auto name = field_name(sweep);
         auto field = run.directory / name;
         if (errors.contains(name)) {
-            if (!fs::is_regular_file(field) || !errors.at(name).is_number() || errors.at(name).get<double>() < 0)
+            if (!fs::is_regular_file(field) || !fs::is_regular_file(run.directory/("history_"+name)) || !errors.at(name).is_number() || errors.at(name).get<double>() < 0)
                 throw std::runtime_error("Invalid cached metric for " + field.string());
             continue;
         }
@@ -56,7 +57,7 @@ void trajectory(const Path &project, const Record &run, const Batch &batch) {
             orders.resize(sweep);
         }
         Options options{.project=project, .output=run.directory, .fft_threads=batch.fft_threads,
-                        .report_error=true};
+                        .report_error=true, .shared=&m};
         if (!fs::exists(field)) {
             options.resume = previous_field(run.directory,sweep);
             if (!options.resume.empty() && !H5::H5File(options.resume.string(),H5F_ACC_RDONLY).nameExists("fftw")) {
@@ -74,6 +75,12 @@ void trajectory(const Path &project, const Record &run, const Batch &batch) {
 
 // Each child owns its FFTW plans and HDF5 handles. Only the parent writes shared indexes.
 void execute(const Path &project, const std::vector<Record> &runs, const Batch &batch) {
+    // Read once before fork. All workers share the read-only data via copy-on-write.
+    const auto &cfg = runs.front().config;
+    for (const auto &r : runs)
+        if (r.config.dataset != cfg.dataset || r.config.window != cfg.window)
+            throw std::runtime_error("Shared batch requires one measurement grid");
+    const auto measurements = ptycho::read_measurements(project/"datasets"/cfg.dataset/cfg.window/"measurements.h5");
     std::map<pid_t,int> active;
     size_t next = 0;
     std::string failure;
@@ -87,7 +94,7 @@ void execute(const Path &project, const std::vector<Record> &runs, const Batch &
                 break;
             }
             if (pid == 0) {
-                try { trajectory(project,run,batch); ::_exit(0); }
+                try { trajectory(project,run,batch,measurements); ::_exit(0); }
                 catch (const H5::Exception &e) { std::cerr << run.directory << ": " << e.getDetailMsg() << std::endl; }
                 catch (const std::exception &e) { std::cerr << run.directory << ": " << e.what() << std::endl; }
                 ::_exit(1);
@@ -113,26 +120,49 @@ void execute(const Path &project, const std::vector<Record> &runs, const Batch &
 int batch_main(int argc, char **argv) {
     Path project = ".", output;
     bool plan = false;
+    std::optional<int> through;
+    std::optional<std::string> object;
     for (int i=2; i<argc; ++i) {
         std::string flag = argv[i];
         if (flag == "--plan") plan = true;
         else if (flag == "--root" && i+1<argc) project = argv[++i];
         else if (flag == "--results" && i+1<argc) output = argv[++i];
-        else throw std::runtime_error("Expected acquisition-768 [--root PROJECT] [--results DIR] [--plan]");
+        else if (flag == "--object" && i+1<argc) object=argv[++i];
+        else if (flag == "--through" && i+1<argc) {
+            std::string value = argv[++i];
+            size_t consumed = 0;
+            through = std::stoi(value, &consumed);
+            if (consumed != value.size() || *through < 1) throw std::runtime_error("Invalid checkpoint limit");
+        } else throw std::runtime_error("Expected [--root PROJECT] [--results DIR] [--through SWEEP] [--object NAME] [--plan]");
     }
-    const auto batch = acquisition_768();
-    if (batch.configs.empty() || batch.workers < 1 || batch.fft_threads < 1 || batch.checkpoints.empty() ||
+    auto batch = comparison_768();
+    if (object) {
+        std::erase_if(batch.configs, [&](const Config &c) { return c.object != *object; });
+        if (batch.configs.empty()) throw std::runtime_error("No configured run for object: " + *object);
+    }
+    if (through) {
+        if (std::find(batch.checkpoints.begin(), batch.checkpoints.end(), *through) == batch.checkpoints.end())
+            throw std::runtime_error("Choose a checkpoint present in the configured batch");
+        std::erase_if(batch.checkpoints, [&](int sweep) { return sweep > *through; });
+    }
+    if (batch.configs.empty() || batch.workers < 1 || batch.fft_threads < 1 ||
+        batch.omp_threads < 1 || batch.checkpoints.empty() ||
         batch.checkpoints.front() < 1 || !std::is_sorted(batch.checkpoints.begin(),batch.checkpoints.end()) ||
         std::adjacent_find(batch.checkpoints.begin(),batch.checkpoints.end()) != batch.checkpoints.end())
         throw std::runtime_error("Invalid batch parameters or checkpoint sequence");
     if (plan) {
-        std::cout << Json{{"configs",batch.configs},{"checkpoints",batch.checkpoints},{"workers",batch.workers},
-                          {"fft_threads",batch.fft_threads},{"orders_file",batch.orders_file.string()}}.dump(2) << '\n';
+        std::cout << Json{{"configs", batch.configs}, {"checkpoints", batch.checkpoints},
+                          {"workers", batch.workers}, {"default_omp_threads", batch.omp_threads},
+                          {"fft_threads", batch.fft_threads}, {"exact", epie::exact_method()},
+                          {"history", true}, {"orders_file", batch.orders_file.string()}}.dump(2) << '\n';
         return 0;
     }
     project = fs::absolute(project).lexically_normal();
     output = fs::absolute(output.empty() ? results_root() : output).lexically_normal();
     const auto runs = allocate(output,project,batch.configs);
+    // Set a per-worker default before fork without starting an OpenMP runtime in the parent.
+    if (setenv("OMP_NUM_THREADS", std::to_string(batch.omp_threads).c_str(), 0) != 0)
+        throw std::runtime_error("Cannot set OpenMP worker thread count");
     execute(project,runs,batch);
     collect(output);
     std::cout << "run,dataset,object,probe";
